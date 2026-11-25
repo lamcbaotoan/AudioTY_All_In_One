@@ -1,0 +1,117 @@
+# ==============================================================================
+# AUDIO YT - GIT IGNORE
+# ==============================================================================
+
+# Dữ liệu & Mô hình âm thanh lớn
+caidataudio/
+**/caidataudio/
+*.onnx
+*.sherpa.onnx
+Piper_Voices/*.onnx
+Piper_Voices/*.sherpa.onnx
+
+# C++ & CMake Build Artifacts
+build*/
+**/build*/
+cmake-build-*/
+**/cmake-build-*/
+out/
+**/out/
+CMakeCache.txt
+**/CMakeCache.txt
+CMakeFiles/
+**/CMakeFiles/
+*.ninja_deps
+*.ninja_log
+*.ninja
+build.ninja
+compile_commands.json
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*_autogen/
+**/*_autogen/
+.qt/
+**/.qt/
+
+# C++ Qt SDK & Bộ công cụ phát triển cục bộ
+_sdk/
+**/_sdk/
+
+# Rust / Cargo Build Artifacts
+target/
+**/target/
+
+# Python Cache & Build Artifacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+build/
+dist/
+*.spec
+
+# Thư mục tạm & Môi trường phát triển
+scratch/
+**/scratch/
+backup/
+**/backup/
+backup_*/
+**/backup_*/
+_backups/
+**/_backups/
+_backup_*/
+**/_backup_*/
+cache_audioYT_*/
+.idea/
+.vscode/
+*.log
+*.tmp
+*.tmp*
+*.bak*
+
+# Dữ liệu kiểm thử & Runtime output
+test_output/
+**/test_output/
+dulieuedit/
+**/dulieuedit/
+Testing/
+**/Testing/
+*snap*.png
+*snapshot*.png
+
+# Thư mục dữ liệu & ứng dụng cũ / phân tích
+appcu/
+analysis_stv/
+KichBanAudio/
+**/KichBanAudio/
+
+# Danh sách truyện & link cào truyện
+danh_sach_truyen_kem_link.txt
+danh_sach_link_can_cao_lai.txt
+
+# Tệp cài đặt & Thư viện nguồn bên thứ ba
+tesseract-5.5.2/
+QuickTranslator-ngoctay/
+artcraft-main/
+**/artcraft-main/
+
+# Thư viện nhị phân lớn vượt giới hạn GitHub (>100MB)
+onnxruntime_providers_cuda.dll
+**/onnxruntime_providers_cuda.dll
+
+# Tệp nén & Tệp nhị phân / media kích thước lớn
+*.zip
+*.tar.*
+*.rar
+*.7z
+*.exe
+*.msi
+*.mp4
+*.mkv
+*.avi
+*.wav
+*.mp3

@@ -133,7 +133,7 @@ TOOL_CONFIGS = {
     "SangTacVietApp": ("toolcaotruyenSTV", "TruyenScraperApp", False),
     "DichTruyenApp": ("tooldichtruyen", "DichTruyenApp", False),
     "TextCleanerApp": ("toolsualoi", "TextCleanerApp", False),
-    "UltimateWorkflowGUI": ("toolxuatamthanh", "UltimateWorkflowGUI", True),  # Render audio nặng (Piper TTS)
+    "UltimateWorkflowGUI": ("toolxuatamthanh", "UltimateWorkflowGUI", False),  # Render audio Hybrid (giữ False để tránh Win 11 EcoQoS bóp xung CPU trợ lực)
     "AdvancedBatchUI": ("toolxuatvideo", "AdvancedBatchUI", False),         # Render video nặng (FFmpeg / GPU - giữ False để không ép --low-priority gây tụt xung Win 11)
     "TestVoiceApp": ("toolthugiongnoi", "TestVoiceApp", False),
     "CapCutToolApp": ("tooldondulieuedit", "CapCutToolApp", False),
