@@ -1,0 +1,51 @@
+# ==============================================================================
+# AudioYT Studio Pro - Toàn bộ thư viện phụ thuộc (Project Requirements)
+# Tác giả / Bản quyền: Lâm Chủ Bảo Toàn (lamchubaotoan@gmail.com)
+# Hệ thống Tự Động Hóa Xuất Audio, Video, Cào Truyện, Dịch Thuật & Xử Lý Ảnh AI
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. Giao diện người dùng & Giám sát hệ thống (GUI & System Monitoring)
+# ------------------------------------------------------------------------------
+PyQt6>=6.4.0                    # Framework giao diện đa nền tảng PyQt6
+psutil>=5.9.0                   # Giám sát tiến trình nền, CPU, RAM, ổ đĩa
+GPUtil>=1.4.0                   # Giám sát thông số phần cứng GPU và VRAM
+
+# ------------------------------------------------------------------------------
+# 2. Mạng, HTTP & Tự động hóa trình duyệt (Scraping, Networking & Selenium)
+# ------------------------------------------------------------------------------
+requests>=2.28.0                # Giao tiếp HTTP client cho API và QTServer
+urllib3>=1.26.0                 # Điều khiển socket và cổng Remote Debugging Port
+beautifulsoup4>=4.11.0          # Bóc tách cấu trúc DOM HTML trang web truyện
+selenium>=4.10.0                # Điều khiển trình duyệt tự động (Chrome / Edge / Firefox)
+
+# ------------------------------------------------------------------------------
+# 3. Giải mã Font chữ & Nén dữ liệu Web (Font Deobfuscation)
+# ------------------------------------------------------------------------------
+fonttools>=4.38.0               # Đọc và băm mã TTFont glyph PUA (SangTacViet deobfuscation)
+brotli>=1.0.9                   # Giải nén font WOFF2 / Brotli trên các web truyện
+
+# ------------------------------------------------------------------------------
+# 4. Xử lý ảnh, Thị giác máy tính & Giải Captcha (Image & Computer Vision)
+# ------------------------------------------------------------------------------
+Pillow>=9.5.0                   # Xử lý hình ảnh, định dạng PNG Alpha, EXIF metadata
+opencv-python>=4.7.0            # Xử lý ma trận ảnh và giải đồ thị Captcha STV
+easyocr>=1.7.0                  # Nhận diện ký tự quang học giải mã Captcha đồ thị
+
+# ------------------------------------------------------------------------------
+# 5. Xử lý âm thanh & Mô hình giọng nói TTS (Audio & Voice Synthesis)
+# ------------------------------------------------------------------------------
+numpy>=1.23.0                   # Tính toán mảng số học cho âm thanh và ma trận ảnh
+soundfile>=0.12.0               # Đọc và ghi tệp âm thanh WAV chất lượng cao
+sounddevice>=0.4.6              # Phát âm thanh in-memory nghe thử trực tiếp ra loa
+sherpa-onnx>=1.10.0             # Lõi phát giọng nói Piper / VITS TTS Offline cục bộ
+onnxruntime>=1.14.0             # Runtime tăng tốc suy luận mô hình ONNX
+onnx>=1.14.0                    # Kiểm tra và nạp cấu trúc siêu dữ liệu mô hình ONNX
+
+# ------------------------------------------------------------------------------
+# 6. Chuẩn hóa văn bản & Dịch thuật trí tuệ nhân tạo (NLP & AI Translation)
+# ------------------------------------------------------------------------------
+emoji>=2.8.0                    # Làm sạch biểu tượng cảm xúc (emoji) trong văn bản
+zhconv>=1.4.3                   # Chuyển đổi chữ Hán Phồn thể <-> Giản thể
+torch>=2.0.0                    # Nền tảng học sâu PyTorch cho các mô hình dịch NLP
+transformers>=4.30.0            # Thư viện HuggingFace chạy mô hình VinAI, viT5, LLM
