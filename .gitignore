@@ -115,3 +115,6 @@ onnxruntime_providers_cuda.dll
 *.avi
 *.wav
 *.mp3
+
+# File Excel theo doi ca nhan
+Danh_Sach_Kiem_Soat_Truyen_KichBanAudio.xlsx
