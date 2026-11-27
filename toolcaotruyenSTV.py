@@ -1581,6 +1581,63 @@ def extract_stv_novel_identity(url: str) -> dict:
     return identity
 
 
+def is_valid_stv_novel_url(url: str) -> tuple[bool, dict, str]:
+    """
+    Kiểm tra toàn diện tính hợp lệ của link truyện SangTacViet.
+    Trả về tuple: (is_valid: bool, identity: dict, message: str)
+    """
+    if not url:
+        return False, {}, "Vui lòng nhập link truyện SangTacViet"
+
+    if isinstance(url, (tuple, list)):
+        url = url[0] if url else ""
+    raw = str(url).strip()
+    if not raw:
+        return False, {}, "Link truyện không được để trống"
+
+    # Loại trừ các link thuộc nền tảng khác phổ biến
+    invalid_keywords = [
+        "youtube.com", "youtu.be", "facebook.com", "fb.com", "tiktok.com",
+        "google.com", "metruyencv.com", "truyenfull.vn", "tangthuvien.net",
+        "wattpad.com", "truyencv.com", "wikidich", "truyenchu.vn", "bachngocsach.com"
+    ]
+    raw_lower = raw.lower()
+    for kw in invalid_keywords:
+        if kw in raw_lower:
+            return False, {}, f"Link thuộc trang web khác ({kw}), không phải hệ thống SangTacViet!"
+
+    norm = normalize_stv_url(raw)
+    try:
+        parsed = urllib.parse.urlparse(norm)
+    except Exception as e:
+        return False, {}, f"Định dạng URL không hợp lệ: {e}"
+
+    # Kiểm tra domain
+    netloc = (parsed.netloc or "").lower().split(':')[0]
+    valid_domains = [
+        "sangtacviet", "stviet", "103.82.20.93"
+    ]
+    is_stv_domain = any(d in netloc for d in valid_domains)
+    if not is_stv_domain:
+        return False, {}, f"Tên miền '{netloc}' không thuộc hệ thống SangTacViet (sangtacviet.pro, stviet.org,...)"
+
+    # Kiểm tra cấu trúc đường dẫn
+    path = parsed.path.strip('/')
+    parts = [p for p in path.split('/') if p]
+
+    if not parts or parts[0] not in ['truyen', 'ttruyen']:
+        return False, {}, "Link SangTacViet phải có dạng /truyen/<nguồn>/<id_truyện>/ (VD: https://sangtacviet.pro/truyen/fanqie/1/12345/)"
+
+    identity = extract_stv_novel_identity(raw)
+    host = identity.get('host', '').strip()
+    bookid = identity.get('bookid', '').strip()
+
+    if not host or not bookid:
+        return False, identity, "Link thiếu mã định danh truyện (BookID) hoặc tên nguồn truyện (Host)"
+
+    return True, identity, "Link truyện SangTacViet hợp lệ"
+
+
 def get_stv_meta_and_tab_status(d):
     """
     Hàm đọc đồng thời trạng thái truyện từ Giao Diện (UI / DOM) và thẻ Meta của SangTacViet.
@@ -1924,9 +1981,15 @@ class TruyenScraperApp(QMainWindow):
         
         url_layout = QVBoxLayout()
         url_layout.setSpacing(2)
+
+        self.url_debounce_timer = QTimer(self)
+        self.url_debounce_timer.setSingleShot(True)
+        self.url_debounce_timer.timeout.connect(self._check_url_and_prompt)
+
         self.url_entry = QLineEdit()
         self.url_entry.setPlaceholderText("Dán link trang Menu hoặc link đọc chương SangTacViet vào đây...")
         self.url_entry.textChanged.connect(self.on_url_changed)
+        self.url_entry.returnPressed.connect(self._check_url_and_prompt)
         url_layout.addWidget(self.url_entry)
         
         self.lbl_detect_hint = QLabel("")
@@ -2096,7 +2159,17 @@ class TruyenScraperApp(QMainWindow):
         profile_layout.setSpacing(6)
         profile_layout.addWidget(QLabel("Profile:"))
         self.profile_combo = QComboBox()
-        self.profile_combo.currentTextChanged.connect(self.profile_var.set)
+        def _on_profile_changed(text):
+            if text:
+                self.profile_var.set(text)
+                if hasattr(self, 'browser_profiles') and hasattr(self, 'current_browser'):
+                    self.browser_profiles[self.current_browser] = text
+                if hasattr(self, 'save_settings'):
+                    try:
+                        self.save_settings()
+                    except Exception:
+                        pass
+        self.profile_combo.currentTextChanged.connect(_on_profile_changed)
         self.profile_combo.setMinimumWidth(105)
         profile_layout.addWidget(self.profile_combo, stretch=1)
         
@@ -2419,6 +2492,22 @@ class TruyenScraperApp(QMainWindow):
     def showEvent(self, event):
         super().showEvent(event)
         QTimer.singleShot(50, self.apply_preview_1_4)
+
+    def get_close_status(self):
+        """Trả về (can_close, title, message, block_close) cho AudioYT Launcher khi hỏi đóng tab."""
+        is_busy = bool(
+            getattr(self, 'is_running', False)
+            or getattr(self, 'is_crawling', False)
+            or getattr(self, 'is_running_batch', False)
+        )
+        if is_busy:
+            return (
+                False,
+                "Xác nhận đóng Cào Truyện STV",
+                "⚠️ Tool Cào Truyện STV đang trong tiến trình cào dữ liệu!\n\nNếu đóng tab lúc này, quá trình cào đang dở sẽ bị dừng.\n\nBạn có chắc chắn muốn DỪNG và ĐÓNG TAB không?",
+                False,
+            )
+        return (True, "", "", False)
 
     def closeEvent(self, event: QCloseEvent):
         # Đánh dấu dừng cào ngay lập tức để luồng ngầm dừng vòng lặp và không truy cập UI
@@ -3464,8 +3553,7 @@ class TruyenScraperApp(QMainWindow):
             app_class_name = "SangTacVietApp" if "STV" in target_script else "TruyenScraperApp"
             print(f"CMD_SWITCH_TOOL:{app_class_name}", flush=True)
             if getattr(self, 'driver', None):
-                try: self.driver.quit()
-                except: pass
+                self.safe_quit_driver()
             self.closeEvent = lambda e: e.accept()
             self.close()
             return
@@ -3484,8 +3572,7 @@ class TruyenScraperApp(QMainWindow):
                 tab_id = audio_yt_app.tabs.tabToolTip(current_idx)
                 
                 if getattr(self, 'driver', None):
-                    try: self.driver.quit()
-                    except: pass
+                    self.safe_quit_driver()
                 
                 audio_yt_app.close_tab(current_idx)
                 audio_yt_app.open_tool(tab_id, tab_title, app_class_name, insert_index=current_idx)
@@ -3495,10 +3582,7 @@ class TruyenScraperApp(QMainWindow):
         if os.path.exists(script_path):
             subprocess.Popen([sys.executable, script_path])
             if getattr(self, 'driver', None):
-                try:
-                    self.driver.quit()
-                except:
-                    pass
+                self.safe_quit_driver()
             self.close()
         else:
             QMessageBox.warning(self, "Lỗi", f"Không tìm thấy file {target_script}")
@@ -3556,11 +3640,7 @@ class TruyenScraperApp(QMainWindow):
                 # Chỉ ngắt tham chiếu, giữ trình duyệt chạy để reconnect lần sau
                 self.driver = None
             else:
-                try:
-                    self.driver.quit()
-                except:
-                    pass
-                self.clear_browser_session()
+                self.safe_quit_driver()
         
 
     def toggle_pause(self):
@@ -5811,10 +5891,7 @@ class TruyenScraperApp(QMainWindow):
                             err_str = str(fail_reason).lower()
                             if "invalid session id" in err_str or "disconnected" in err_str or "not connected" in err_str or "no such window" in err_str:
                                 self.log(f"   ⚠️ [Phát hiện mất kết nối trình duyệt (máy ngủ dậy/văng socket)] Đang tự động khôi phục lại trình duyệt...")
-                                try:
-                                    active_driver.quit()
-                                except Exception:
-                                    pass
+                                self.safe_quit_driver(active_driver)
                                 self.driver = None
                                 new_driver = self.get_or_create_driver()
                                 if new_driver:
@@ -5858,10 +5935,11 @@ class TruyenScraperApp(QMainWindow):
                 except Exception:
                     pass
 
-    def free_debugging_port_and_lock(self, port, profile_dir, browser_name="chrome"):
+    def free_debugging_port_and_lock(self, port, profile_dir=None, browser_name="chrome"):
         """Giải phóng cổng debugging và dọn tiến trình zombie giữ lock profile."""
         import subprocess
-        self.clean_profile_locks(profile_dir)
+        if profile_dir:
+            self.clean_profile_locks(profile_dir)
         try:
             res = subprocess.run(f"netstat -ano | findstr :{port}", shell=True, capture_output=True, text=True)
             pids = set()
@@ -5871,10 +5949,64 @@ class TruyenScraperApp(QMainWindow):
                     pids.add(parts[-1])
             for pid in pids:
                 if pid and pid != "0":
-                    subprocess.run(f"taskkill /F /PID {pid}", shell=True, capture_output=True)
+                    # Dùng cờ /T để diệt toàn bộ process tree (renderer, gpu, utility), tránh đọng zombie treo máy
+                    subprocess.run(f"taskkill /F /T /PID {pid}", shell=True, capture_output=True)
         except Exception:
             pass
-        self.clean_profile_locks(profile_dir)
+        if profile_dir:
+            self.clean_profile_locks(profile_dir)
+
+    def safe_quit_driver(self, driver=None, timeout=2.5):
+        """Đóng trình duyệt an toàn trong luồng riêng kèm timeout, chống tuyệt đối treo đơ giao diện."""
+        target_driver = driver if driver is not None else getattr(self, 'driver', None)
+        if driver is None or target_driver == getattr(self, 'driver', None):
+            self.driver = None
+
+        if not target_driver:
+            self.clear_browser_session()
+            return
+
+        debug_port = getattr(self, 'current_debug_port', None) or getattr(self, 'DEBUGGER_PORT', 9222)
+        profile_dir = getattr(self, 'current_profile_dir', None)
+        if not profile_dir and hasattr(self, 'get_active_profile_path'):
+            try:
+                b_name = getattr(self, 'current_browser', 'Edge')
+                profile_dir = self.get_active_profile_path(b_name)
+            except Exception:
+                pass
+
+        service_pid = None
+        try:
+            if hasattr(target_driver, 'service') and getattr(target_driver.service, 'process', None):
+                service_pid = target_driver.service.process.pid
+        except Exception:
+            pass
+
+        def _do_quit():
+            try:
+                target_driver.quit()
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_do_quit, daemon=True)
+        t.start()
+        t.join(timeout=timeout)
+
+        # Nếu driver.quit() bị treo quá timeout, cưỡng chế đóng service process
+        if t.is_alive() and service_pid:
+            try:
+                import subprocess
+                subprocess.run(f"taskkill /F /T /PID {service_pid}", shell=True, capture_output=True)
+            except Exception:
+                pass
+
+        # Giải phóng port và dọn dẹp lock/zombie
+        try:
+            self.free_debugging_port_and_lock(debug_port, profile_dir)
+        except Exception:
+            pass
+
+        self.clear_browser_session()
 
     def _find_free_port(self, start_port=9222):
         """Tìm port trống bắt đầu từ start_port"""
@@ -6177,9 +6309,7 @@ class TruyenScraperApp(QMainWindow):
                 if "edge" in driver_name: driver_name = "msedge"
                 if driver_name != ui_browser:
                     self.log(f"🔄 Đã phát hiện đổi trình duyệt sang {self.browser_var.get()}. Đang đóng trình duyệt cũ...")
-                    self.driver.quit()
-                    self.driver = None
-                    self.clear_browser_session()
+                    self.safe_quit_driver()
                 else:
                     _ = self.driver.current_url
                     return self.driver
@@ -6393,9 +6523,12 @@ class TruyenScraperApp(QMainWindow):
             urls = []
             for item in raw_items:
                 u = item.strip().strip('"').strip("'")
-                if u and u.startswith('http') and ('sangtacviet' in u or 'stv' in u or '/truyen/' in u):
-                    if u not in urls:
-                        urls.append(u)
+                if u:
+                    is_v, ident, _ = is_valid_stv_novel_url(u)
+                    if is_v:
+                        can_u = ident.get('menu_url') or normalize_stv_url(u)
+                        if can_u not in urls:
+                            urls.append(can_u)
 
             if not urls:
                 QMessageBox.warning(
@@ -6490,12 +6623,84 @@ class TruyenScraperApp(QMainWindow):
 
     def on_url_changed(self, text):
         text = text.strip()
-        if not text.startswith("http") or len(text) < 18:
+        if not text or len(text) < 8:
+            if hasattr(self, 'url_debounce_timer'):
+                self.url_debounce_timer.stop()
+            if hasattr(self, 'lbl_detect_hint'):
+                self.lbl_detect_hint.hide()
+            if hasattr(self, 'url_entry'):
+                self.url_entry.setStyleSheet("")
+            if not text:
+                self._last_checked_url = ""
+                self._last_invalid_url = ""
             return
-            
-        if getattr(self, "_last_checked_url", "") == text:
+
+        # Khởi động debounce timer 400ms để không gián đoạn người dùng khi đang gõ
+        if hasattr(self, 'url_debounce_timer'):
+            self.url_debounce_timer.start(400)
+        else:
+            self._check_url_and_prompt()
+
+    def _check_url_and_prompt(self):
+        if hasattr(self, 'url_debounce_timer'):
+            self.url_debounce_timer.stop()
+
+        text = self.url_entry.text().strip() if hasattr(self, 'url_entry') else ""
+        if not text or len(text) < 8:
+            if hasattr(self, 'lbl_detect_hint'):
+                self.lbl_detect_hint.hide()
+            if hasattr(self, 'url_entry'):
+                self.url_entry.setStyleSheet("")
             return
-        self._last_checked_url = text
+
+        is_valid, identity, msg = is_valid_stv_novel_url(text)
+
+        if not is_valid:
+            # 1. THÔNG BÁO LINK KHÔNG HỢP LỆ
+            if hasattr(self, 'url_entry'):
+                self.url_entry.setStyleSheet("QLineEdit { border: 1.5px solid #FF5252; border-radius: 4px; padding: 4px; }")
+            if hasattr(self, 'lbl_detect_hint'):
+                self.lbl_detect_hint.setText(f"⚠️ {msg}")
+                self.lbl_detect_hint.setStyleSheet("color: #FF5252; font-size: 11px; font-weight: bold; padding: 2px;")
+                self.lbl_detect_hint.show()
+            # Ghi log cảnh báo nếu nội dung link thay đổi
+            if getattr(self, "_last_invalid_url", "") != text:
+                self._last_invalid_url = text
+                self.log(f"⚠️ [Kiểm tra Link]: {msg}")
+            # Tuyệt đối KHÔNG hiện popup khi link chưa đúng
+            return
+
+        # 2. LINK HỢP LỆ SANGTACVIET
+        self._last_invalid_url = ""
+        host = identity.get('host', '').upper()
+        bookid = identity.get('bookid', '')
+        cid = identity.get('cid')
+        menu_url = identity.get('menu_url', text)
+        canon_url = normalize_stv_url(text)
+
+        # Tự động chuẩn hóa hiển thị trên ô nhập nếu thiếu giao thức https://
+        if not text.startswith("http") and canon_url:
+            self.url_entry.blockSignals(True)
+            self.url_entry.setText(canon_url)
+            self.url_entry.blockSignals(False)
+
+        # Viền xanh lá và thông báo nhận diện thành công
+        if hasattr(self, 'url_entry'):
+            self.url_entry.setStyleSheet("QLineEdit { border: 1.5px solid #4CAF50; border-radius: 4px; padding: 4px; }")
+        if hasattr(self, 'lbl_detect_hint'):
+            cid_txt = f" | Mở Chương ID: {cid}" if cid else ""
+            self.lbl_detect_hint.setText(f"✅ Đã nhận diện link truyện STV [Nguồn: {host} | ID: {bookid}{cid_txt}]")
+            self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;")
+            self.lbl_detect_hint.show()
+
+        # 3. KIỂM TRA LINK MỚI ĐỂ HIỆN POPUP BẮT ĐẦU
+        last_url = getattr(self, "_last_checked_url", "")
+        # Nếu link này trùng với link đã hỏi trước đó -> không hiện lại popup làm phiền
+        if last_url and (last_url == menu_url or last_url == canon_url or last_url == text):
+            return
+
+        self._last_checked_url = menu_url
+
         if hasattr(self, 'reset_crawler_session_state'):
             self.reset_crawler_session_state(clear_organizer=True)
         
@@ -6503,37 +6708,48 @@ class TruyenScraperApp(QMainWindow):
         if getattr(self, 'is_running_batch', False) or getattr(self, 'is_auto_start_mode', False):
             return
 
-        # Hộp thoại hỏi 1 câu duy nhất:
-        msg = QMessageBox(self)
-        msg.setWindowTitle("Bắt đầu cào truyện SangTacViet")
-        msg.setIcon(QMessageBox.Icon.Question)
-        msg.setText(
-            f"Phát hiện link truyện:\n{text}\n\n"
+        # Hiện popup hỏi 1 câu duy nhất:
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle(f"🚀 Bắt đầu cào truyện SangTacViet [{host}]")
+        msg_box.setIcon(QMessageBox.Icon.Question)
+
+        detail_cid = f"\n• 📍 Chương chỉ định: ID {cid}" if cid else ""
+        msg_box.setText(
+            f"🎉 Đã nhận diện thành công link truyện SangTacViet:\n"
+            f"• 🏷️ Nguồn truyện: {host}\n"
+            f"• 🆔 Mã truyện (BookID): {bookid}{detail_cid}\n"
+            f"• 🔗 Link Menu chuẩn: {menu_url}\n\n"
             f"Bạn có muốn BẮT ĐẦU CÀO TỰ ĐỘNG TỪ A-Z NGAY KHÔNG?\n\n"
             f"• 🚀 BẮT ĐẦU CÀO NGAY: Tool tự động nạp thông tin, tự kiểm tra cào mới / cào nối tiếp và cào liên tục đến khi hết truyện mà không hỏi thêm gì nữa.\n"
             f"• ✏️ SỬA THỦ CÔNG: Chỉ nạp thông tin lên giao diện để bạn chỉnh sửa rồi tự bấm 'Bắt Đầu Cào' thủ công."
         )
-        btn_auto = msg.addButton("🚀 BẮT ĐẦU CÀO NGAY (TỰ ĐỘNG)", QMessageBox.ButtonRole.YesRole)
-        btn_manual = msg.addButton("✏️ Sửa thủ công thông tin", QMessageBox.ButtonRole.NoRole)
-        btn_cancel = msg.addButton("❌ Hủy", QMessageBox.ButtonRole.RejectRole)
-        msg.setDefaultButton(btn_auto)
+        btn_auto = msg_box.addButton("🚀 BẮT ĐẦU CÀO NGAY (TỰ ĐỘNG)", QMessageBox.ButtonRole.YesRole)
+        btn_manual = msg_box.addButton("✏️ Sửa thủ công thông tin", QMessageBox.ButtonRole.NoRole)
+        btn_cancel = msg_box.addButton("❌ Hủy", QMessageBox.ButtonRole.RejectRole)
+        msg_box.setDefaultButton(btn_auto)
 
-        msg.exec()
-        clicked = msg.clickedButton()
+        msg_box.exec()
+        clicked = msg_box.clickedButton()
 
         if clicked == btn_auto:
-            self.log(f"🚀 [Chế độ tự động]: Bắt đầu cào tự động từ A-Z cho: {text}")
+            self.log(f"🚀 [Chế độ tự động]: Bắt đầu cào tự động từ A-Z cho: {menu_url}")
             self.load_st_info(auto_start_after=True)
         elif clicked == btn_manual:
             self.log("✏️ [Chế độ thủ công]: Nạp thông tin truyện lên giao diện để người dùng chỉnh sửa...")
             self.load_st_info(auto_start_after=False)
         else:
-            self.log("⚠️ Đã hủy thao tác nạp link.")
+            self.log("ℹ️ Đã đóng hộp thoại. Bạn có thể bấm '🔄 Tải Thông Tin' hoặc '🚀 Bắt Đầu Cào' bất cứ lúc nào.")
 
     def load_st_info(self, auto_start_after=False):
         url = self.url_entry.text().strip()
-        if not url or "sangtacviet" not in url:
-            QMessageBox.warning(self, "Lỗi", "Vui lòng nhập link Menu của SangTacViet!")
+        is_valid, identity, err_msg = is_valid_stv_novel_url(url)
+        if not is_valid:
+            QMessageBox.warning(
+                self,
+                "Link không hợp lệ",
+                f"Không thể tải thông tin truyện:\n{err_msg}\n\n"
+                f"Vui lòng nhập đúng đường link truyện SangTacViet (Dạng: https://sangtacviet.pro/truyen/<nguồn>/<id>/)!"
+            )
             return
             
         def task():
@@ -6542,7 +6758,7 @@ class TruyenScraperApp(QMainWindow):
             self.log("⏳ Đang mở trình duyệt để lấy thông tin truyện...")
             try:
                 # KHÓA DANH TÍNH NGUỒN TRUYỆN ĐƯỢC CHỈ ĐỊNH
-                self.target_source_identity = extract_stv_novel_identity(url)
+                self.target_source_identity = identity or extract_stv_novel_identity(url)
                 
                 driver = self.get_or_create_driver(is_initial=True)
                 if not driver: return
@@ -7083,11 +7299,7 @@ class TruyenScraperApp(QMainWindow):
         self.refresh_btn.setEnabled(False)
         self.run_btn.setEnabled(False)
         if self.driver:
-            try:
-                self.driver.quit()
-            except:
-                pass
-            self.driver = None
+            self.safe_quit_driver()
         self.clear_browser_session()
         
         self.get_or_create_driver()
@@ -9005,138 +9217,6 @@ class TruyenScraperApp(QMainWindow):
                                         if (!target && allLinks.length > 0 && chapNum - 1 >= 0 && chapNum - 1 < allLinks.length) {
                                             target = allLinks[chapNum - 1];
                                         }
-                                        if (!target && allLinks.length > 0) {
-                                            target = allLinks[allLinks.length - 1];
-                                        }
-
-                                        let realUrl = "";
-                                        let cid = "";
-
-                                        // Cách 1: Contextmenu Interceptor
-                                        if (target) {
-                                            try {
-                                                let capturedUrl = "";
-                                                let origShow = window.ui ? window.ui.showMenu : null;
-                                                let origCopy = window.ui ? window.ui.copy : null;
-                                                if (window.ui) {
-                                                    window.ui.showMenu = function(mn) {
-                                                        if (mn && mn.item) {
-                                                            let cp = mn.item.find(it => it.text && it.text.includes("Sao chép"));
-                                                            if (cp && typeof cp.onclick === 'function') {
-                                                                try { cp.onclick(); } catch(e) {}
-                                                            }
-                                                        }
-                                                    };
-                                                    window.ui.copy = function(v) {
-                                                        if (typeof v === 'string' && (v.includes('/truyen/') || v.includes('/ttruyen/'))) capturedUrl = v;
-                                                    };
-                                                }
-                                                target.dispatchEvent(new MouseEvent('contextmenu', {
-                                                    bubbles: true, cancelable: true, view: window, clientX: 100, clientY: 100
-                                                }));
-                                                if (window.ui) {
-                                                    if (origShow) window.ui.showMenu = origShow;
-                                                    if (origCopy) window.ui.copy = origCopy;
-                                                }
-                                                if (capturedUrl) realUrl = capturedUrl;
-                                            } catch(e_ctx) {}
-                                        }
-
-                                        // Cách 2: Trích xuất từ parentElement
-                                        if (!realUrl && target && target.parentElement) {
-                                            let p = target.parentElement;
-                                            let propNames = Object.getOwnPropertyNames(p).concat(Object.keys(p));
-                                            for (let k of propNames) {
-                                                try {
-                                                    let val = p[k];
-                                                    if (typeof val === 'string' && (val.includes('/truyen/') || val.includes('/ttruyen/'))) {
-                                                        realUrl = val;
-                                                        break;
-                                                    }
-                                                } catch(e) {}
-                                            }
-                                        }
-
-                                        // Cách 3: Href trực tiếp
-                                        let href = target ? (target.getAttribute('href') || "") : "";
-                                        if (!realUrl && href && (href.startsWith('/truyen/') || href.startsWith('/ttruyen/')) && !href.includes('about:blank') && !href.endsWith('//') && !href.endsWith('/0/')) {
-                                            realUrl = href;
-                                        }
-
-                                        if (realUrl) {
-                                            let parts = realUrl.split('/').filter(x => x);
-                                            if (parts.length >= 4) {
-                                                cid = parts[parts.length - 1];
-                                            }
-                                        }
-
-                                        let b = window.bookinfo || {};
-                                        let host = b.host || (window.location.pathname.split('/')[2]) || 'fanqie';
-                                        let subid = b.subid || '1';
-                                        let bookid = b.id || (window.location.pathname.split('/')[4]) || '';
-
-                                        if (!realUrl && target) {
-                                            cid = target.getAttribute('id') || target.id || '';
-                                            if (cid && cid !== '0' && cid !== '1') {
-                                                realUrl = `/truyen/${host}/${subid}/${bookid}/${cid}/`;
-                                            } else if (host === 'dich') {
-                                                cid = String(chapNum);
-                                                realUrl = `/truyen/${host}/${subid}/${bookid}/${cid}/`;
-                                            }
-                                        }
-
-                                        if (!realUrl && !target) return null;
-
-                                        return {
-                                            url: realUrl,
-                                            text: target ? (target.innerText || target.getAttribute('title') || '').trim() : `Chương ${chapNum}`,
-                                            cid: cid,
-                                            target_found: !!target,
-                                            target_index: target ? allLinks.indexOf(target) : -1
-                                        };
-                                    ''', start_chap)
-
-                                if target_info and target_info.get('url'):
-                                    real_path = target_info['url']
-                                    if not real_path.startswith('http'):
-                                        import urllib.parse
-                                        real_path = urllib.parse.urljoin(driver.current_url, real_path)
-                                    if real_path.endswith('//') or real_path.endswith('/0/'):
-                                        cid_fix = target_info.get('cid')
-                                        if cid_fix and cid_fix != '0' and cid_fix != '1':
-                                            real_path = re.sub(r'/(?:0/)?$', f'/{cid_fix}/', real_path)
-                                    self.log(f"   ✅ Tìm thấy link Chương {start_chap} ({target_info.get('text', '')}) -> {real_path}")
-                                    self.log(f"🚀 Đang điều hướng trình duyệt vào trang đọc chương...")
-                                    driver.get(real_path)
-                                    self.wait_for_page(3.0)
-                                    current_url = driver.current_url
-                                elif target_info and target_info.get('target_found'):
-                                    t_idx = target_info.get('target_index', 0)
-                                    self.log(f"   👉 Đang kích hoạt mở trực tiếp Chương {start_chap} ({target_info.get('text', '')}) qua thẻ DOM...")
-                                    driver.execute_script(r"""
-                                        let rawLinks = Array.from(document.querySelectorAll('a.listchapitem, .chapterlist a, #chapterlist a, a.chapitem, #chaptercontainerinner a'));
-                                        let allLinks = rawLinks.filter(a => {
-                                            if (!a) return false;
-                                            if (a.classList && (a.classList.contains('rd-tag') || a.classList.contains('tag-source') || a.classList.contains('nav-link') || a.classList.contains('btn'))) return false;
-                                            let txt = (a.innerText || a.textContent || '').trim();
-                                            if (!txt) return false;
-                                            if (/^[a-zA-Z0-9_\-]{2,15}\s*\(\s*\d+\s*\)$/i.test(txt)) return false;
-                                            let p = a.closest('.flex, .blk-top, .blk-bot');
-                                            if (p) {
-                                                let pt = p.innerText || '';
-                                                if (pt.includes('Nguồn:') || pt.includes('Source:') || pt.includes('Mở rộng') || pt.includes('Cập nhật')) return false;
-                                            }
-                                            return true;
-                                        });
-                                        let idx = arguments[0];
-                                        if (idx >= 0 && idx < allLinks.length) {
-                                            allLinks[idx].click();
-                                        }
-                                    """, t_idx)
-                                    self.wait_for_page(3.0)
-                                    current_url = driver.current_url
-                                else:
-                                    raise Exception(f"Không thể tìm link Chương {start_chap} từ Menu")
                                     
                                 # Kiểm tra xem đã thực sự vào trang đọc chương chưa
                                 is_still_menu = driver.execute_script("""
@@ -9317,8 +9397,7 @@ class TruyenScraperApp(QMainWindow):
                         else:
                             is_dead_browser = "invalid session id" in str(e).lower() or "disconnected" in str(e).lower() or "not connected" in str(e).lower() or "no such window" in str(e).lower()
                             if is_dead_browser:
-                                try: driver.quit()
-                                except: pass
+                                self.safe_quit_driver(driver)
                                 self.driver = None
                                 driver = self.get_or_create_driver()
                             else:
@@ -10957,8 +11036,7 @@ class TruyenScraperApp(QMainWindow):
                     
                 except (WebDriverException, InvalidSessionIdException, urllib3.exceptions.MaxRetryError, urllib3.exceptions.NewConnectionError, ConnectionRefusedError, ConnectionError):
                     self.log("⚠️ Mất kết nối trình duyệt. Đang khôi phục lại...")
-                    try: driver.quit()
-                    except: pass
+                    self.safe_quit_driver(driver)
                     self.driver = None
                     driver = self.get_or_create_driver()
                     retry_count += 1
@@ -11603,11 +11681,7 @@ class TruyenScraperApp(QMainWindow):
                 should_close = getattr(self, 'close_browser_var', None) and self.close_browser_var.get()
 
             if should_close and self.driver:
-                try:
-                    self.driver.quit()
-                except:
-                    pass
-                self.driver = None
+                self.safe_quit_driver()
                 self.clear_browser_session()
                 self.log("🌐 Đã đóng trình duyệt.")
             else:

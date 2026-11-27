@@ -548,6 +548,23 @@ class TruyenScraperApp(QMainWindow):
         self.root_dir.trace_add("write", lambda: self.root_dir_label.setText(self.root_dir.get()))
         self.custom_browser_path_var.trace_add("write", lambda: self.custom_browser_label.setText(self.custom_browser_path_var.get()))
 
+    def get_close_status(self):
+        """Trả về (can_close, title, message, block_close) cho AudioYT Launcher khi hỏi đóng tab."""
+        is_busy = bool(
+            getattr(self, 'is_running', False)
+            or getattr(self, 'is_crawling', False)
+            or (getattr(self, 'crawl_thread', None) and self.crawl_thread.is_alive())
+            or (hasattr(self, 'stop_btn') and self.stop_btn.isEnabled())
+        )
+        if is_busy:
+            return (
+                False,
+                "Xác nhận đóng Cào Truyện",
+                "⚠️ Tool Cào Truyện đang trong tiến trình cào dữ liệu!\n\nNếu đóng tab lúc này, quá trình cào đang dở sẽ bị dừng.\n\nBạn có chắc chắn muốn DỪNG và ĐÓNG TAB không?",
+                False,
+            )
+        return (True, "", "", False)
+
     def closeEvent(self, event: QCloseEvent):
         keep_browser = False
         if self.driver:
