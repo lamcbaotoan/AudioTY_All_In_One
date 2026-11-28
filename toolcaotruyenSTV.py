@@ -1,76 +1,161 @@
 # -*- coding: utf-8 -*-
+
 """
-Bộ Cào Truyện Sáng Tác Việt VIP (STV Scraper VIP) - AudioYT Studio
-Cào truyện SangTacViet siêu tốc, tự động vượt Captcha, chống ban IP, giải mã font PUA.
-Tác giả / Bản quyền: Lâm Chủ Bảo Toàn (lamchubaotoan@gmail.com)
+Bộ Cào Truyện Sáng Tác Việt VIP (STV Scraper VIP) - AudioYT All-In-One
+Đồng bộ từ AudioTY_Workspace_C++/tools/caotruyenSTV
 """
 
-import os
-import re
-import random
-import time
-import threading
-import json
-import socket
-import zipfile
-import tempfile
-import shutil
-import unicodedata
-from bs4 import BeautifulSoup
 
-from PyQt6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QLabel, QLineEdit, QPushButton, QComboBox, QCheckBox, QGroupBox,
-    QTextEdit, QFileDialog, QMessageBox, QDialog, QSpinBox, QInputDialog,
-    QSplitter, QFrame, QTableWidget, QTableWidgetItem, QHeaderView
-)
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QObject, QThread
-from PyQt6.QtGui import QFont, QCloseEvent
+# =====================================================================
+# FALLBACK CORE HELPERS FOR AUDIOYT ALL-IN-ONE
+# =====================================================================
+try:
+    from core.theme_manager import get_current_theme, get_tokens, get_tool_common_qss, apply_dialog_theme
+except ImportError:
+    def get_current_theme():
+        return "dark"
+
+    def get_tokens(theme_name=None):
+        return {
+            "bg_app": "#0f1117", "bg_panel": "#141722", "bg_card": "#181b28", "bg_card_hover": "#1e2335",
+            "bg_input": "#161926", "bg_hover": "#22273b", "bg_selected": "#283049",
+            "border": "#23283c", "border_light": "#2e3550", "border_focus": "#38bdf8",
+            "text_primary": "#f1f5f9", "text_secondary": "#94a3b8", "text_muted": "#64748b", "text_disabled": "#475569",
+            "accent": "#38bdf8", "accent_hover": "#7dd3fc", "accent_active": "#0284c7",
+            "accent_bg_subtle": "rgba(56, 189, 248, 0.10)", "accent_border_subtle": "rgba(56, 189, 248, 0.28)",
+            "success": "#10b981", "success_hover": "#34d399", "success_bg_subtle": "rgba(16, 185, 129, 0.12)",
+            "warning": "#f59e0b", "warning_hover": "#fbbf24", "warning_bg_subtle": "rgba(245, 158, 11, 0.12)",
+            "danger": "#ef4444", "danger_hover": "#f87171", "danger_bg_subtle": "rgba(239, 68, 68, 0.12)",
+            "scrollbar_track": "#0f1117", "scrollbar_thumb": "#282f46", "scrollbar_thumb_hover": "#3a4465",
+            "tab_active_bg": "#0f1117", "tab_inactive_bg": "#151824", "sys_frame_bg": "#141722",
+            "tooltip_bg": "#1a1e2e", "tooltip_text": "#f8fafc", "tooltip_border": "#38bdf8",
+        }
+
+    def get_tool_common_qss(theme_name=None):
+        t = get_tokens(theme_name)
+        return f"""
+        QMainWindow, QWidget {{ background-color: {t['bg_app']}; color: {t['text_primary']}; font-family: "Segoe UI"; }}
+        QGroupBox {{ border: 1px solid {t['border']}; border-radius: 6px; margin-top: 8px; padding-top: 10px; font-weight: bold; }}
+        QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {t['accent']}; }}
+        QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QSpinBox {{
+            background-color: {t['bg_input']}; color: {t['text_primary']}; border: 1px solid {t['border']};
+            border-radius: 5px; padding: 4px 8px;
+        }}
+        QPushButton {{
+            background-color: {t['bg_card']}; color: {t['text_primary']}; border: 1px solid {t['border']};
+            border-radius: 5px; padding: 5px 12px; font-weight: 600;
+        }}
+        QPushButton:hover {{ background-color: {t['bg_hover']}; }}
+        QTableWidget {{ background-color: {t['bg_app']}; alternate-background-color: {t['bg_panel']}; color: {t['text_primary']}; gridline-color: {t['border']}; }}
+        QHeaderView::section {{ background-color: {t['bg_card']}; color: {t['text_primary']}; padding: 5px; border: 1px solid {t['border']}; font-weight: bold; }}
+        """
+
+    def apply_dialog_theme(dialog, theme_name=None):
+        if dialog is not None:
+            dialog.setStyleSheet(get_tool_common_qss(theme_name))
 
 try:
-    import quick_input_helper
-    quick_input_helper.enable_quick_input_buttons()
-except Exception:
-    pass
+    from core.utils import center_popup_on_tool, show_info_box, show_warning_box, show_error_box, show_confirm_box
+except ImportError:
+    from PyQt6.QtWidgets import QMessageBox as _AIO_QMessageBox
+
+    def center_popup_on_tool(popup, parent=None):
+        if popup is not None and parent is not None:
+            try:
+                pg = parent.frameGeometry()
+                popup.move(pg.center() - popup.rect().center())
+            except Exception:
+                pass
+
+    def show_info_box(parent, title, text):
+        return _AIO_QMessageBox.information(parent, title, text)
+
+    def show_warning_box(parent, title, text):
+        return _AIO_QMessageBox.warning(parent, title, text)
+
+    def show_error_box(parent, title, text):
+        return _AIO_QMessageBox.critical(parent, title, text)
+
+    def show_confirm_box(parent, title, text, default_no=True):
+        default_btn = _AIO_QMessageBox.StandardButton.No if default_no else _AIO_QMessageBox.StandardButton.Yes
+        res = _AIO_QMessageBox.question(
+            parent, title, text,
+            _AIO_QMessageBox.StandardButton.Yes | _AIO_QMessageBox.StandardButton.No,
+            default_btn
+        )
+        return res == _AIO_QMessageBox.StandardButton.Yes
 
 
-def get_caidataudio_dir():
-    import sys
-    import os
+# =====================================================================
+# MODULE: cauhinh/thietlap.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+AudioYT - Cấu hình & Thiết lập Công Cụ Cào Truyện SangTacViet (caotruyenSTV)
+Đường dẫn: tools/caotruyenSTV/cauhinh/thietlap.py
+"""
+import os
+import sys
+from PyQt6.QtCore import pyqtSignal, QObject, QThread
+from PyQt6.QtWidgets import QApplication
+
+_current_dir = os.path.dirname(os.path.abspath(__file__))        # tools/caotruyenSTV/cauhinh
+_caotruyen_dir = os.path.dirname(_current_dir)                  # tools/caotruyenSTV
+_tools_dir = os.path.dirname(_caotruyen_dir)                    # tools
+_root_dir = os.path.dirname(_tools_dir)                         # AudioTY root
+_parent_project_dir = os.path.abspath(os.path.join(_root_dir, "..", "..")) # e:\Code\audioYT
+
+
+def get_caidataudio_dir() -> str:
+    """Xác định thư mục cài đặt caidataudio chứa cấu hình và profile (Ưu tiên thư mục nội bộ AudioTY)"""
     if getattr(sys, 'frozen', False):
         base_dir = os.path.dirname(sys.executable)
-        # Nếu build thành thư mục (không dùng --onefile), file exe thường ở cấp ngoài, datacode ở trong
-        if os.path.exists(os.path.join(base_dir, "datacode")):
+        if os.path.exists(os.path.join(base_dir, "datacode", "caidataudio")):
             return os.path.join(base_dir, "datacode", "caidataudio")
-        return os.path.join(base_dir, "caidataudio")
-    
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    if os.path.basename(script_dir).lower() == 'code':
-        return os.path.join(os.path.dirname(script_dir), "caidataudio")
-    return os.path.join(script_dir, "caidataudio")
+        cand_frozen = os.path.join(base_dir, "caidataudio")
+        os.makedirs(cand_frozen, exist_ok=True)
+        return cand_frozen
 
-def get_browser_profiles_parent_dir():
-    """
-    Thư mục cha chứa các Profile trình duyệt:
-    E:\\Code\\audioYT\\caidataudio\\Profile trình duyệt
-    """
+    candidates = [
+        os.path.join(_root_dir, "caidataudio"),             # Ưu tiên số 1: caidataudio riêng của AudioTY
+        os.path.join(_parent_project_dir, "caidataudio"),   # Dự phòng 2: thư mục gốc project cha
+        os.path.join(r"C:\audioYT", "caidataudio")          # Dự phòng 3: ổ C
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+
+    # Mặc định luôn khởi tạo trong thư mục gốc AudioTY
+    target = os.path.join(_root_dir, "caidataudio")
+    os.makedirs(target, exist_ok=True)
+    return target
+
+
+def get_browser_profiles_parent_dir() -> str:
+    """Thư mục cha chứa các Profile trình duyệt"""
     p = os.path.join(get_caidataudio_dir(), "Profile trình duyệt")
     os.makedirs(p, exist_ok=True)
     return p
 
-# --- WRAPPER LỚP ĐỂ GIỮ NGUYÊN LOGIC CŨ CỦA TKINTER VÀ ĐẢM BẢO THREAD-SAFE ---
+
 class ThreadDispatcher(QObject):
+    """Bộ điều phối chuyển luồng gọi callback an toàn về MainThread GUI"""
     sig = pyqtSignal(object)
+
     def __init__(self):
         super().__init__()
         self.sig.connect(self._run)
+
     def _run(self, func):
         try:
             func()
         except Exception:
             pass
 
+
 _global_thread_dispatcher = None
+
 
 def get_thread_dispatcher():
     global _global_thread_dispatcher
@@ -82,6 +167,7 @@ def get_thread_dispatcher():
         except Exception:
             pass
     return _global_thread_dispatcher
+
 
 def run_on_main_thread(func):
     """Đảm bảo callback cập nhật giao diện luôn chạy trên luồng chính GUI (PyQt6 MainThread)"""
@@ -103,24 +189,33 @@ def run_on_main_thread(func):
     except Exception:
         pass
 
+
 class MockVar:
+    """Lớp giả lập Tkinter StringVar/IntVar để tương thích ngược 100% logic"""
     def __init__(self, value=None):
         self._value = value
         self.callbacks = []
+
     def set(self, val):
         self._value = val
         for cb in list(self.callbacks):
             run_on_main_thread(cb)
+
     def get(self):
         return self._value
+
     def trace_add(self, mode, callback):
         self.callbacks.append(callback)
 
+
 class LogAreaWrapper:
+    """Wrapper cho QTextEdit để tương thích với các lệnh insert/delete/see của Tkinter Text"""
     def __init__(self, qtextedit):
         self.q = qtextedit
+
     def config(self, state=None):
-        pass 
+        pass
+
     def insert(self, pos, text):
         from PyQt6.QtGui import QTextCursor
         cursor = self.q.textCursor()
@@ -128,31 +223,90 @@ class LogAreaWrapper:
         self.q.setTextCursor(cursor)
         self.q.insertPlainText(text)
         self.see('end')
+
     def delete(self, start, end):
         self.q.clear()
+
     def see(self, pos):
         scrollbar = self.q.verticalScrollBar()
-        scrollbar.setValue(scrollbar.maximum())
+        if scrollbar:
+            scrollbar.setValue(scrollbar.maximum())
 
 
-# Thư viện giả lập trình duyệt
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options as ChromeOptions
-from selenium.webdriver.edge.options import Options as EdgeOptions
-from selenium.webdriver.common.by import By
-import urllib3
-import urllib.parse
-from selenium.common.exceptions import WebDriverException, InvalidSessionIdException
+def get_installed_browsers() -> list:
+    """Tự động kiểm tra các trình duyệt có sẵn trên hệ thống Windows"""
+    browsers = []
+    local_app_data = os.environ.get('LOCALAPPDATA', '')
+    program_files = os.environ.get('ProgramFiles', 'C:\\Program Files')
+    program_files_x86 = os.environ.get('ProgramFiles(x86)', 'C:\\Program Files (x86)')
+
+    chrome_paths = [
+        os.path.join(program_files, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        os.path.join(program_files_x86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        os.path.join(local_app_data, 'Google', 'Chrome', 'Application', 'chrome.exe')
+    ]
+    if any(os.path.exists(p) for p in chrome_paths):
+        browsers.append("Chrome")
+
+    edge_paths = [
+        os.path.join(program_files_x86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        os.path.join(program_files, 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    ]
+    if any(os.path.exists(p) for p in edge_paths):
+        browsers.append("Edge")
+
+    coccoc_paths = [
+        os.path.join(local_app_data, 'CocCoc', 'Browser', 'Application', 'browser.exe'),
+        os.path.join(program_files, 'CocCoc', 'Browser', 'Application', 'browser.exe')
+    ]
+    if any(os.path.exists(p) for p in coccoc_paths):
+        browsers.append("Cốc Cốc")
+
+    brave_paths = [
+        os.path.join(program_files, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+        os.path.join(local_app_data, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')
+    ]
+    if any(os.path.exists(p) for p in brave_paths):
+        browsers.append("Brave")
+
+    if not browsers:
+        browsers = ["Chrome"]
+
+    return browsers
+
+
+
+# =====================================================================
+# MODULE: cauhinh/giaimafont.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+AudioYT - Giải Mã Font PUA Chống Cào Dữ Liệu SangTacViet
+Đường dẫn: tools/caotruyenSTV/cauhinh/giaimafont.py
+"""
+import os
+import tempfile
+import hashlib
+import urllib.request
 
 _sangtacviet_font_cache = {}
 _warned_missing_font_libs = False
 
-def decode_sangtacviet_font(driver, text, logger=None):
+
+def decode_sangtacviet_font(driver, text: str, logger=None) -> str:
+    """
+    Giải mã các ký tự font mã hóa PUA (Unicode 0xE000 - 0xF8FF) của SangTacViet
+    bằng cách trích xuất font TTF từ performance entries, tính mã băm Glyph và đối chiếu font chuẩn.
+    """
     global _warned_missing_font_libs
+    if not text:
+        return ""
+
     has_pua = any(0xe000 <= ord(c) <= 0xf8ff for c in text)
     if not has_pua:
         return text
-        
+
     try:
         import fontTools
         import brotli
@@ -166,7 +320,6 @@ def decode_sangtacviet_font(driver, text, logger=None):
                 print(msg)
         return text
 
-    import tempfile, os, hashlib, urllib.request
     from fontTools.ttLib import TTFont
 
     try:
@@ -177,7 +330,7 @@ def decode_sangtacviet_font(driver, text, logger=None):
             if '/fenc/' in name:
                 font_url = name
                 break
-        
+
         if not font_url:
             return text
 
@@ -192,7 +345,7 @@ def decode_sangtacviet_font(driver, text, logger=None):
             font_obf = TTFont(f_obf.name)
             glyf = font_obf['glyf']
             cmap_obf = font_obf.getBestCmap()
-            
+
             def get_glyph_hash(gname):
                 g = glyf[gname]
                 if hasattr(g, 'getCoordinates'):
@@ -227,25 +380,39 @@ def decode_sangtacviet_font(driver, text, logger=None):
                     mapped_char = std_hashes[h]
                     mapped_ord = ord(mapped_char)
                     decode_map[chr(k)] = HOMOGLYPH_MAP.get(mapped_ord, mapped_char)
-            
+
             font_obf.close()
             try:
                 os.unlink(f_obf.name)
-            except:
+            except Exception:
                 pass
-            
+
             _sangtacviet_font_cache[font_url] = decode_map
 
         res = list(text)
         for i, c in enumerate(res):
             if c in decode_map:
                 res[i] = decode_map[c]
-        
+
         return "".join(res)
     except Exception as e:
-        if logger: logger(f"Lỗi giải mã font sangtacviet: {e}")
+        if logger:
+            logger(f"Lỗi giải mã font sangtacviet: {e}")
         return text
 
+
+
+# =====================================================================
+# MODULE: xulychuong/sochuong.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+AudioYT - Xử Lý Số Tiếng Việt, Ngoặc & Chuẩn Hóa Tiêu Đề Chương
+Đường dẫn: tools/caotruyenSTV/xulychuong/sochuong.py
+"""
+import re
+import difflib
 
 # Nhận diện các loại ngoặc mở / đóng và cụm ngoặc
 OPEN_BRACKETS = r'[\[\(\{<【「『［（〔〖]'
@@ -267,11 +434,11 @@ UNITS_MAP = {
 
 INVALID_STARTERS = {'mốt', 'mươi', 'chục', 'thập', 'linh', 'lẻ', 'lăm', 'nhăm'}
 
+
 def parse_vietnamese_number_sequence(words):
     """
     Phân tích một chuỗi các từ tiếng Việt xem có tạo thành số hợp lệ theo ngữ pháp tiếng Việt hay không.
-    Trả về (value, words_consumed).
-    Nếu không phải số hợp lệ, trả về (None, 0).
+    Trả về (value, words_consumed). Nếu không phải số hợp lệ, trả về (None, 0).
     """
     if not words:
         return None, 0
@@ -285,12 +452,12 @@ def parse_vietnamese_number_sequence(words):
     def read_under_1000(start_idx):
         if start_idx >= n:
             return None, start_idx
-        
+
         cur = start_idx
         w_cur = words[cur].lower().strip(',.:-~')
         if w_cur not in VALID_NUM_WORDS or w_cur in INVALID_STARTERS:
             return None, start_idx
-            
+
         h = 0
         t = 0
         u = 0
@@ -307,7 +474,7 @@ def parse_vietnamese_number_sequence(words):
                 else:
                     return h, cur
 
-        # Sau hàng trăm (hoặc nếu không có hàng trăm):
+        # Sau hàng trăm:
         if cur < n:
             w_cur = words[cur].lower().strip(',.:-~')
             # 2a. linh / lẻ [1..9]
@@ -345,7 +512,7 @@ def parse_vietnamese_number_sequence(words):
                             u = UNITS_MAP[w_next]
                             cur += 1
                     return h + t + u, cur
-                elif not has_val: # Chỉ có 1 chữ số đơn lẻ (VD: "Một", "Hai")
+                elif not has_val:
                     u = UNITS_MAP[w_cur]
                     has_val = True
                     cur += 1
@@ -372,51 +539,259 @@ def parse_vietnamese_number_sequence(words):
 
     return first_part, cur_idx
 
+
 def parse_vn_text_num(s):
-    if not s: return None
+    if not s:
+        return None
     words = s.lower().strip().split()
     val, _ = parse_vietnamese_number_sequence(words)
     return val
 
+
 def extract_vietnamese_spelled_number(clean):
+    """Bóc tách số thứ tự chương được viết bằng chữ tiếng Việt (VD: Thứ mười sáu, Chương một)"""
+    if not clean:
+        return None, None
     clean_strip = clean.strip()
-    
-    # 1. Trường hợp có tiền tố rõ ràng: Thứ / Thu / Chương / Chapter / Hồi / Tiết / Tập
-    m_pfx = re.match(r'^(?:Thứ|Thu|Chương|Chapter|Hồi|Tiết|Tập)\s+', clean_strip, flags=re.IGNORECASE)
+
+    # 1. Có tiền tố rõ ràng
+    m_pfx = re.match(r'^(?:Thứ|Thu|Đệ|De|Chương|Chapter|Hồi|Tiết|Tập)\s+', clean_strip, flags=re.IGNORECASE)
     if m_pfx:
         rem = clean_strip[m_pfx.end():].strip()
-        # Nếu sau tiền tố là số dạng số (VD: Thứ 16, Tập 9, Thứ 43)
         m_dig = re.match(r'^(\d+)\s*(?:chương\b|chuong\b|[:：\-\–\—~～,，.]|\s+|$)', rem, flags=re.IGNORECASE)
         if m_dig:
             num = int(m_dig.group(1))
             prefix = clean_strip[:m_pfx.end() + m_dig.end()]
             return num, prefix
-        # Nếu sau tiền tố là chữ (VD: Thứ mười sáu, Chương một)
         words = rem.split()
         val, consumed = parse_vietnamese_number_sequence(words)
         if val is not None and val > 0:
             consumed_str = ' '.join(words[:consumed])
-            pat = r'^(?:Thứ|Thu|Chương|Chapter|Hồi|Tiết|Tập)\s+(?:' + r'\s+'.join([re.escape(w) for w in words[:consumed]]) + r')(?:\s*chương)?(?:\s*[:：\-\–\—~～,，.]|\s+|$)'
+            pat = r'^(?:Thứ|Thu|Đệ|De|Chương|Chapter|Hồi|Tiết|Tập)\s+(?:' + r'\s+'.join([re.escape(w) for w in words[:consumed]]) + r')(?:\s*chương)?(?:\s*[:：\-\–\—~～,，.]|\s+|$)'
             m_full = re.match(pat, clean_strip, flags=re.IGNORECASE)
             prefix = m_full.group(0) if m_full else clean_strip[:m_pfx.end() + len(consumed_str)]
             return val, prefix
 
-    # 2. Trường hợp KHÔNG có tiền tố (Bắt đầu trực tiếp bằng số chữ tiếng Việt: Một, Hai, Ba..., Mười một..., Hai mươi lăm..., Một trăm...)
+    # 2. Không có tiền tố (chỉ chấp nhận khi có từ 'chương', hoặc dấu phân cách, hoặc đứng một mình)
     words = clean_strip.split()
     if words:
         w0 = words[0].lower().strip(',.:-~')
         if w0 in VALID_NUM_WORDS and w0 not in INVALID_STARTERS:
             val, consumed = parse_vietnamese_number_sequence(words)
             if val is not None and val > 0:
-                consumed_str = ' '.join(words[:consumed])
-                pat = r'^(?:' + r'\s+'.join([re.escape(w) for w in words[:consumed]]) + r')(?:\s*chương)?(?:\s*[:：\-\–\—~～,，.]|\s+|$)'
-                m_full = re.match(pat, clean_strip, flags=re.IGNORECASE)
-                prefix = m_full.group(0) if m_full else clean_strip[:len(consumed_str)]
-                return val, prefix
+                has_chap_word = len(words) > consumed and words[consumed].lower().startswith('chương')
+                last_word = words[consumed - 1]
+                rem_after = clean_strip[len(' '.join(words[:consumed])):].lstrip()
+                has_punct = (last_word[-1] in ':：-–—~～,，.') or bool(re.match(r'^[:：\-\–\—~～,，.]', rem_after))
+                is_standalone = (consumed == len(words))
+
+                if has_chap_word or has_punct or is_standalone:
+                    consumed_str = ' '.join(words[:consumed])
+                    pat = r'^(?:' + r'\s+'.join([re.escape(w) for w in words[:consumed]]) + r')(?:\s*chương)?(?:\s*[:：\-\–\—~～,，.]|\s+|$)'
+                    m_full = re.match(pat, clean_strip, flags=re.IGNORECASE)
+                    prefix = m_full.group(0) if m_full else clean_strip[:len(consumed_str)]
+                    return val, prefix
 
     return None, None
 
+
+def clean_chapter_header(lines, chapter_title, organizer=None):
+    """Làm sạch tiêu đề chương lặp lại ở đầu văn bản nội dung chương truyện."""
+    if lines is None:
+        return "" if isinstance(lines, str) else []
+
+    try:
+        pass
+    except (ImportError, ValueError):
+        pass
+    org = organizer or NovelChapterOrganizer()
+    is_str_input = isinstance(lines, str)
+    raw_lines = lines.splitlines() if is_str_input else lines
+
+    cleaned_lines = []
+    content_started = False
+    watermark_re = re.compile(
+        r'(?i)(?:^@?Bạn đang đọc|Đọc\s*(?:truyện\s*)?tại|sangtacviet|'
+        r'Tải\s*ảnh\s*[:：]|Scan\s*[:：]|'
+        r'đọc\s*sách[!！]|(?:Mạo\s*xưng|nạp)\s*\d+.*(?:VIP|vé\s*điểm)|VIP\s*vé\s*điểm|'
+        r'[\(\{（【\[]?\s*Thời\s*gian\s*hoạt\s*động\s*[:：])'
+    )
+    for i, line in enumerate(raw_lines):
+        line_strip = line.strip()
+        if not line_strip:
+            if content_started:
+                cleaned_lines.append(line)
+            continue
+        if watermark_re.search(line_strip):
+            continue
+        if not content_started and i < 8:
+            line_lower = line.lower()
+            if '[convert]' in line_lower:
+                continue
+
+            is_hdr_match = False
+            line_num = org.extract_main_number(line_strip)
+            title_num = org.extract_main_number(chapter_title) if chapter_title else None
+            clean_l = org.clean_title_for_display(line_strip).lower()
+            clean_t = org.clean_title_for_display(chapter_title).lower() if chapter_title else ""
+
+            # 1. Trùng số chương và có dấu hiệu tiêu đề
+            if line_num is not None and title_num is not None and line_num == title_num:
+                if (clean_l and clean_t and (clean_l == clean_t or clean_l in clean_t or clean_t in clean_l)) or \
+                   re.match(r'^(?:' + ALL_BRACKETS + r'|\s*)*(?:chương|chapter|thứ|thu|hồi|tiết|第)', line_lower) or \
+                   re.match(r'^\s*(?:' + OPEN_BRACKETS + r'|\d+\s*[,~.:：\-\–\—\)])', line_strip):
+                    is_hdr_match = True
+
+            # 2. Hoặc trùng tiêu đề sạch sau khi bóc tách
+            if not is_hdr_match and clean_l and clean_t:
+                if clean_l == clean_t or (len(clean_l) >= 4 and clean_l in clean_t) or (len(clean_t) >= 4 and clean_t in clean_l):
+                    is_hdr_match = True
+
+            # 3. Hoặc cả hai đều là Notice hoặc Prologue trùng nhau
+            if not is_hdr_match:
+                if (org.is_notice(line_strip) and (not chapter_title or org.is_notice(chapter_title))) or \
+                   (org.is_prologue(line_strip) and (not chapter_title or org.is_prologue(chapter_title))):
+                    if not clean_t or clean_l == clean_t or clean_l in clean_t or clean_t in clean_l:
+                        is_hdr_match = True
+
+            if is_hdr_match:
+                continue
+            content_started = True
+            cleaned_lines.append(line)
+        else:
+            content_started = True
+            cleaned_lines.append(line)
+
+    if is_str_input:
+        return "\n".join(cleaned_lines)
+    return cleaned_lines
+
+
+def get_canonical_chapter_title(current_chap, raw_title="", stv_canonical_chapters=None, organizer=None, cur_cid=None, force_seq=False):
+    """
+    Đối soát và chuẩn hóa tiêu đề chương giữa raw_title (DOM reader) và STV Canonical TOC.
+    Chuẩn hóa các định dạng [36] Chương 82:, Thứ 1 chương, 1~, 1,, 「1」 về định dạng chuẩn 'Chương {num}: {tên}'.
+    """
+    try:
+        pass
+    except (ImportError, ValueError):
+        pass
+    org = organizer or NovelChapterOrganizer()
+    canon_list = stv_canonical_chapters
+    canon_title = ""
+    if canon_list and isinstance(canon_list, list):
+        canon_item = None
+        has_ch0 = isinstance(canon_list[0], dict) and (canon_list[0].get('chap_num') == 0)
+
+        # 1. Ưu tiên tuyệt đối khớp theo CID thực tế (chính xác 100% dù có phần, trùng số hay khuyết chương)
+        cid_str = str(cur_cid).strip() if cur_cid else ""
+        if cid_str and cid_str not in ('0', '1'):
+            for item in canon_list:
+                if isinstance(item, dict) and str(item.get('cid', '')).strip() == cid_str:
+                    canon_item = item
+                    break
+
+        # 2. Nếu bật force_seq (truyện có phần / đánh số tuần tự), ưu tiên tra theo chỉ số mảng trước
+        if not canon_item and force_seq and current_chap is not None:
+            idx = current_chap if has_ch0 else (current_chap - 1)
+            if 0 <= idx < len(canon_list):
+                canon_item = canon_list[idx]
+
+        # 3. Truyện không phần: tìm theo chap_num khớp current_chap
+        if not canon_item:
+            for item in canon_list:
+                if isinstance(item, dict):
+                    num = item.get('chap_num')
+                    if num is None:
+                        num = org.extract_main_number(item.get('title', ''))
+                        item['chap_num'] = num
+                    if num == current_chap:
+                        canon_item = item
+                        break
+
+        if not canon_item and current_chap is not None:
+            if current_chap == 0 and len(canon_list) > 0 and isinstance(canon_list[0], dict) and canon_list[0].get('chap_num') in (0, None):
+                canon_item = canon_list[0]
+            elif 1 <= current_chap <= len(canon_list):
+                if has_ch0:
+                    if current_chap < len(canon_list):
+                        canon_item = canon_list[current_chap]
+                else:
+                    canon_item = canon_list[current_chap - 1]
+
+        if canon_item:
+            if isinstance(canon_item, dict):
+                canon_title = canon_item.get('title', '').strip()
+            elif isinstance(canon_item, str):
+                canon_title = canon_item.strip()
+
+    if not raw_title or raw_title in ["_", "...", ""] or "đang tải" in raw_title.lower():
+        return canon_title if canon_title else f"Chương {current_chap}"
+
+    is_notice_or_phu = org.is_notice(raw_title)
+
+    if not is_notice_or_phu:
+        raw_num = org.extract_main_number(raw_title)
+
+        if raw_num is not None and current_chap > 10 and raw_num != current_chap:
+            sub_raw = org.clean_title_for_display(raw_title).strip()
+            sub_canon = org.clean_title_for_display(canon_title).strip() if canon_title else ""
+            c_num = org.extract_main_number(canon_title) if canon_title else None
+
+            # Trường hợp A: Tác giả reset số chương về 1 (hoặc <= 3) ở Quyển/Phần mới
+            if raw_num <= 3:
+                # Giữ nguyên đúng tiêu đề chương gốc của tác giả để nhận biết
+                return f"Chương {raw_num}: {sub_raw}" if sub_raw else raw_title
+
+            # Trường hợp B: Số chương lệch do tác giả gõ nhầm 1 số hoặc lệch chương 0
+            is_adjacent = abs(raw_num - current_chap) == 1
+            is_similar_subtitle = False
+            if sub_raw and sub_canon:
+                sr_low = sub_raw.lower()
+                sc_low = sub_canon.lower()
+                if sr_low in sc_low or sc_low in sr_low:
+                    is_similar_subtitle = True
+                else:
+                    if difflib.SequenceMatcher(None, sr_low, sc_low).ratio() >= 0.5:
+                        is_similar_subtitle = True
+
+            if canon_title and (c_num is None or c_num == current_chap) and (is_adjacent or is_similar_subtitle):
+                return canon_title
+
+            # Trường hợp C: Lệch từ 2 chương trở lên và subtitle KHÔNG tương đồng
+            return f"Chương {raw_num}: {sub_raw}" if sub_raw else raw_title
+
+        if raw_num is not None:
+            sub_title = org.clean_title_for_display(raw_title)
+            return f"Chương {raw_num}: {sub_title}" if sub_title else f"Chương {raw_num}"
+
+    return raw_title
+
+
+
+# =====================================================================
+# MODULE: xulychuong/tochuctruyen.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+AudioYT - Bộ Tổ Chức & Phân Tích Cấu Trúc Chương Truyện (NovelChapterOrganizer)
+Đường dẫn: tools/caotruyenSTV/xulychuong/tochuctruyen.py
+"""
+import os
+import re
+import json
+import unicodedata
+
+try:
+    pass
+except (ImportError, ValueError):
+    pass
+
+
 class NovelChapterOrganizer:
+    """Bộ máy phân tích, gom nhóm 10 chương và quản lý phân chia Phần/Quyển cho truyện"""
+
     def __init__(self, start_chap=1, directory=None, force_sequence=False, auto_part=False):
         self.force_sequence = force_sequence
         self.auto_part = False  # Khóa cứng không phân chia phần (luôn cào liên tục)
@@ -427,7 +802,6 @@ class NovelChapterOrganizer:
         self.has_seen_numbered = (start_chap > 1)
         self.fallback_counter = max(0, start_chap - 1)
         self.start_chap = start_chap
-
         self.directory = directory
         self.last_title = ""
 
@@ -445,8 +819,6 @@ class NovelChapterOrganizer:
         if not target_dir or not os.path.exists(target_dir):
             return
 
-        # Chỉ nạp tiến trình lịch sử cũ khi người dùng THỰC SỰ cào tiếp (target_start > 1)
-        # Nếu cào từ đầu (target_start <= 1), luôn giữ nguyên self.current_part = 1, self.chap_in_part = 0
         if target_start <= 1:
             self.current_part = 1
             self.chap_in_part = 0
@@ -465,7 +837,7 @@ class NovelChapterOrganizer:
             except Exception:
                 pass
 
-        # 2. Quét thực tế các file để đối soát số phần & số chương lớn nhất (bỏ qua file phu và ch0-ch0)
+        # 2. Quét thực tế các file để đối soát số phần & số chương lớn nhất
         max_p = self.current_part
         max_chap_in_latest = self.chap_in_part
         try:
@@ -473,7 +845,6 @@ class NovelChapterOrganizer:
                 bname = f.lower()
                 if "phu" in bname or "ch0-ch0" in bname:
                     continue
-                # Nhận diện cả định dạng mới (-p2.txt) và định dạng cũ (P1-...)
                 m_new = re.search(r'-p(\d+)\.txt$', f, re.IGNORECASE)
                 m_old = re.match(r'^P(\d+)\-', f)
                 p_num = int(m_new.group(1)) if m_new else (int(m_old.group(1)) if m_old else 1)
@@ -493,7 +864,8 @@ class NovelChapterOrganizer:
 
     def is_opening_prologue(self, title):
         """Phân biệt Chương mở đầu / Tiết tử (đầu phần mới) với các loại chương phụ/kết thúc khác."""
-        if not title: return False
+        if not title:
+            return False
         t = unicodedata.normalize('NFC', title.strip().lower())
         opening_kws = [
             'chương mở đầu', 'mở đầu', 'tiết tử', 'lời nói đầu',
@@ -507,7 +879,8 @@ class NovelChapterOrganizer:
         return False
 
     def is_prologue(self, title):
-        if not title: return False
+        if not title:
+            return False
         t = unicodedata.normalize('NFC', title.strip().lower())
         prologue_keywords = [
             'chương mở đầu', 'mở đầu', 'tiết tử', 'lời nói đầu',
@@ -523,29 +896,20 @@ class NovelChapterOrganizer:
         return False
 
     def is_notice(self, title, has_chapter_number=False):
-        """Nhận diện chương phụ/thông báo/ngoại truyện.
-        has_chapter_number: Nếu True (chương đã có số chương hợp lệ), chỉ match
-        khi keyword nằm ở ĐẦU tiêu đề — tránh false positive cho chương chính có
-        từ trùng keyword bên trong nội dung tên chương.
-        """
-        if not title: return False
+        """Nhận diện chương phụ/thông báo/ngoại truyện."""
+        if not title:
+            return False
         t = unicodedata.normalize('NFC', title.strip().lower())
-        # Regex cứng cho prefix Phụ/Phụ chương/Phụ lục/Tiết tử/Nhân vật biểu/Thiết lập/Ngoại truyện/Phiên ngoại
         if re.match(r'^(?:' + ALL_BRACKETS + r')?\s*(?:phụ\s*[:\-\s~～]|phụ\s*chương|phụ\s*lục|phiên\s*ngoại|ngoại\s*truyện|tiết\s*tử|nhân\s*vật\s*biểu|thiết\s*lập)', t, re.IGNORECASE):
             return True
 
         clean = re.sub(rf'^(?:{ALL_BRACKETS})\s*', '', t).strip()
-        # Bỏ tiền tố số chương (Chương 123: ..., Thứ 12 chương: ..., 12. ...) để lấy phần nội dung thuần
         clean_body = re.sub(r'^(?:(?:chương|chapter|thứ|thu|hồi|tiết)\s*\d+\s*(?:chương)?|\d+)\s*[:：\-\–\—\s~～.,，]*', '', clean, flags=re.IGNORECASE).strip()
 
-        # Nhận diện nhập V (VIP) bằng word boundary - tránh nhầm với "gia nhập vào", "sáp nhập vào", "nhập viện"
         if re.search(r'\bnhập\s*v(?:ip)?\b', clean, re.IGNORECASE):
             if not has_chapter_number or re.search(r'^(?:thông\s*báo\s*)?nhập\s*v(?:ip)?\b', clean_body, re.IGNORECASE):
                 return True
 
-        # Nếu chương ĐÃ CÓ SỐ CHƯƠNG (Chương 17, Thứ 17 chương, ...):
-        # Đây là chương chính theo mạch truyện. Chỉ coi là notice/phụ khi:
-        # Tác giả cố ý dùng chương đánh số để đăng thông báo, cảm nghĩ, xin nghỉ, hoãn ra chương
         if not has_chapter_number:
             if re.search(r'(?:tranh|ảnh|hình)\s*minh\s*h[oọ]a', clean, re.IGNORECASE) or \
                re.search(r'\b(?:ai\s*tranh|tập\s*ảnh|tập\s*tranh|bản\s*đồ|map)\b', clean, re.IGNORECASE) or \
@@ -559,12 +923,10 @@ class NovelChapterOrganizer:
                 'tác giả có lời', 'hoãn càng', 'tập thể nghỉ', 'nghỉ phép', 'đẩy sách',
                 'không nên nhìn', 'phụ chương', 'phụ lục', 'phiên ngoại', 'ngoại truyện'
             ]
-            # Phải nằm ở ĐẦU nội dung tên chương
             if any(clean_body == kw or clean_body.startswith(kw) for kw in numbered_notice_keywords):
                 return True
             return False
 
-        # Nếu chương KHÔNG CÓ SỐ CHƯƠNG (chương phụ độc lập / notice giữa các chương):
         unnum_anywhere_keywords = [
             'lên khung', 'thông báo', 'cảm ngôn', 'kẹt văn',
             'cầu phiếu', 'cầu hoa', 'cầu đề cử', 'cầu ủng hộ', 'nguyệt phiếu',
@@ -573,7 +935,8 @@ class NovelChapterOrganizer:
             'không nên nhìn', 'phụ chương', 'phụ lục',
             'ngoại truyện', 'phiên ngoại', 'hậu ký',
             'cảm nghĩ', 'lẩm bẩm', 'sách mới',
-            'nghỉ phép', 'cảm tạ', 'đôi lời',
+            'nghỉ phép', 'cảm tạ', 'đôi lời', 'xin lỗi', 'thư xin lỗi', 'tạ lỗi',
+            'thông cáo', 'thông tri', 'trì hoãn', 'tạm dừng', 'xin nghỉ', 'nghỉ càng',
             'nhân vật biểu', 'thiết lập', 'độc giả', 'thuyết minh',
             'đổi mới', 'truyền sai', 'nhãn hiệu', 'treo thưởng',
             'số liệu tư liệu', 'tư liệu', 'biến động', 'sơ đồ', 'tiến giai',
@@ -588,10 +951,10 @@ class NovelChapterOrganizer:
         return False
 
     def extract_main_number(self, title):
-        if not title: return None
+        if not title:
+            return None
         t = unicodedata.normalize('NFC', title.strip())
-        
-        # 0. Nếu có dấu / chia tên truyện và tên chương (STV tab title format: Tên truyện / Tên chương)
+
         if ' / ' in t:
             t = t.split(' / ')[-1].strip()
         elif '/' in t and not t.startswith('http'):
@@ -599,63 +962,55 @@ class NovelChapterOrganizer:
             if len(parts) == 2 and len(parts[0]) > 3:
                 t = parts[1].strip()
 
-        # 1. Bỏ tiền tố trong ngoặc nếu theo sau là từ khóa chương HOẶC số chương khác (vd: [36] Chương 82, [36] 1~, [36] 「1」, [VIP] [36] Chương 82)
         clean = re.sub(
-            rf'^(?:(?:{ALL_BRACKETS})\s*)+(?=(?:Chương|Chuong|Chapter|Thứ|Thu|Hồi|Tiết|Tập|第|\d+\s*[,，~～.。．:：\-\–\—\)]|{OPEN_BRACKETS}\s*\d+\s*{CLOSE_BRACKETS}))',
+            rf'^(?:(?:{ALL_BRACKETS})\s*)+(?=(?:Chương|Chuong|Chapter|Thứ|Thu|Đệ|De|Hồi|Tiết|Tập|第|\d+\s*[,，~～.。．:：\-\–\—\)]|{OPEN_BRACKETS}\s*\d+\s*{CLOSE_BRACKETS}))',
             '', t, flags=re.IGNORECASE
         ).strip()
-        
-        # 2. Bỏ tiền tố Quyển/Phần/Volume nếu theo sau vẫn còn số chương khác (tránh xóa nhầm Tập 9 nếu đó là số duy nhất)
+
         clean_sub = re.sub(r'^(?:' + OPEN_BRACKETS + r'|\s*)?(?:\b(?:Phần|Quyển|Volume|Vol\.?)\b|\bP\.?|卷)\s*\d+[\s:.\-~～' + CLOSE_BRACKETS[1:-1] + r']*', '', clean, flags=re.IGNORECASE).strip()
         if clean_sub and (re.search(r'\d+', clean_sub) or any(clean_sub.lower().startswith(w) for w in VALID_NUM_WORDS)):
             clean = clean_sub
 
-        # 2b. Xử lý Phiên ngoại / Ngoại truyện / Phụ chương / Tiền truyện / Hậu truyện / Trứng màu / PN
-        # Trường hợp 1: Có số trực tiếp sau Phiên ngoại (VD: "Phiên ngoại 1", "Phiên ngoại 2: ...")
         m_pn_num = re.match(r'^(?:Phiên\s+ngoại|Ngoại\s+truyện|Phụ\s+chương|Tiền\s+truyện|Hậu\s+truyện|Trứng\s+màu|PN)\s*(\d+)[\s:.\-~～\–\—]', clean, flags=re.IGNORECASE)
         if m_pn_num and int(m_pn_num.group(1)) < 10000:
             return int(m_pn_num.group(1))
 
-        # Trường hợp 2: Bỏ tiền tố Phiên ngoại nếu theo sau còn từ khóa chương hoặc số (VD: "Phiên ngoại Chương 93", "Phiên ngoại Thứ 93 chương", "Phiên ngoại 93")
         clean_pn = re.sub(r'^(?:(?:Phiên\s+ngoại|Ngoại\s+truyện|Phụ\s+chương|Tiền\s+truyện|Hậu\s+truyện|Trứng\s+màu|PN)\b[\s:.\-~～\–\—]*)+', '', clean, flags=re.IGNORECASE).strip()
         if clean_pn and (re.search(r'\d+', clean_pn) or any(clean_pn.lower().startswith(w) for w in VALID_NUM_WORDS)):
             clean = clean_pn
-        
-        # Pattern 0a: Tiền tố số tập/quyển dính trước "Chương" (VD: "3 Chương 24: Thân ảnh màu trắng")
+
         m_vol_chap = re.match(r'^\d+\s+(?:Chương|Chapter|Chuong)\s*(\d+)', clean, flags=re.IGNORECASE)
         if m_vol_chap:
             return int(m_vol_chap.group(1))
 
-        # Pattern 0b: Thứ / Chương / Chữ số tiếng Việt (kể cả có hoặc không có tiền tố: VD: Thứ mười sáu, Một Thánh nữ, Sáu mươi tám...)
         val_spelled, _ = extract_vietnamese_spelled_number(clean)
         if val_spelled is not None and val_spelled < 10000:
             return val_spelled
 
-        # Pattern 1: Tiền tố: Chương 1, Chuong 1, Chapter 1, Thứ 1, Hồi 1, Tiết 1, Tập 1, Thiết lập lại 1, Đặt lại 1, Reset 1
-        m = re.match(r'^(?:Chương|Chuong|Chapter|Thứ|Thu|Hồi|Tiết|Tập|Thiết lập lại|Đặt lại|Reset)\s*(\d+)', clean, flags=re.IGNORECASE)
-        if m: return int(m.group(1))
-        
-        # Pattern 1b: Match nếu có ngoặc phía trước chưa bóc hết (vd: [Converter] Chương 82: ...)
-        m = re.match(r'^(?:' + ALL_BRACKETS + r'|\s*)*(?:Chương|Chuong|Chapter|Thứ|Thu|Hồi|Tiết|Tập)\s*(\d+)', clean, flags=re.IGNORECASE)
-        if m: return int(m.group(1))
+        m = re.match(r'^(?:Chương|Chuong|Chapter|Thứ|Thu|Đệ|De|Hồi|Tiết|Tập|Thiết lập lại|Đặt lại|Reset)\s*(\d+)', clean, flags=re.IGNORECASE)
+        if m:
+            return int(m.group(1))
+
+        m = re.match(r'^(?:' + ALL_BRACKETS + r'|\s*)*(?:Chương|Chuong|Chapter|Thứ|Thu|Đệ|De|Hồi|Tiết|Tập)\s*(\d+)', clean, flags=re.IGNORECASE)
+        if m:
+            return int(m.group(1))
 
         # Các tiêu đề phụ / thông báo / tranh minh họa không có tiền tố Chương rõ ràng -> Bỏ qua không bóc tách số
         if self.is_notice(title, has_chapter_number=False):
             return None
 
-        # Pattern 2: Số trong ngoặc đơn độc: 「1」, 『1』, [1], 【1】, (1), ［1］, （1）
         m = re.match(r'^' + OPEN_BRACKETS + r'\s*(\d+)\s*' + CLOSE_BRACKETS, clean)
-        if m and int(m.group(1)) < 10000: return int(m.group(1))
+        if m and int(m.group(1)) < 10000:
+            return int(m.group(1))
 
-        # Pattern 3: Số theo sau bởi ký tự ngăn cách: 1~, 1,, 1., 1:, 1-, 001. (SFACG, Fanqie, 69shu)
         m = re.match(r'^\s*(\d+)\s*[,，~～.。．:：\-\–\—\)]\s*', clean)
-        if m and int(m.group(1)) < 10000: return int(m.group(1))
+        if m and int(m.group(1)) < 10000:
+            return int(m.group(1))
 
-        # Pattern 4: 第1章 / 第1回 / 第1节
         m = re.search(r'第\s*(\d+)\s*[章回节]', clean)
-        if m: return int(m.group(1))
+        if m:
+            return int(m.group(1))
 
-        # Pattern 5: 1 Hỗn độn, 27 Cáo tinh (số theo sau bởi khoảng trắng và chữ)
         m = re.match(r'^\s*(\d+)\s+[^\d\s]', clean)
         if m and int(m.group(1)) < 10000:
             rest = clean[m.end(1):].strip()
@@ -666,38 +1021,32 @@ class NovelChapterOrganizer:
                 return None
             return int(m.group(1))
 
-        # Pattern 6: Chỉ có đúng một số nguyên dương (VD: "40", "100")
         m = re.match(r'^\s*(\d+)\s*$', clean)
-        if m and int(m.group(1)) < 10000: return int(m.group(1))
+        if m and int(m.group(1)) < 10000:
+            return int(m.group(1))
 
         return None
 
     def clean_title_for_display(self, title, full=False):
-        if not title: return ""
+        if not title:
+            return ""
         t = unicodedata.normalize('NFC', title.strip())
 
-        # 0. Nếu có dấu / chia tên truyện và tên chương (STV tab title format)
         if ' / ' in t:
             t = t.split(' / ')[-1].strip()
-        
-        # 1. Bỏ tiền tố trong ngoặc nếu theo sau là từ khóa chương HOẶC số chương khác: [36] Chương 82, [36] 1~, [36] 「1」, [VIP] [36] Chương 82
+
         t = re.sub(
-            rf'^(?:(?:{ALL_BRACKETS})\s*)+(?=(?:Chương|Chuong|Chapter|Thứ|Thu|Hồi|Tiết|Tập|第|\d+\s*[,，~～.。．:：\-\–\—\)]|{OPEN_BRACKETS}\s*\d+\s*{CLOSE_BRACKETS}))',
+            rf'^(?:(?:{ALL_BRACKETS})\s*)+(?=(?:Chương|Chuong|Chapter|Thứ|Thu|Đệ|De|Hồi|Tiết|Tập|第|\d+\s*[,，~～.。．:：\-\–\—\)]|{OPEN_BRACKETS}\s*\d+\s*{CLOSE_BRACKETS}))',
             '', t, flags=re.IGNORECASE
         ).strip()
-        
-        # 2. Bỏ tiền tố Quyển/Phần/Volume nếu theo sau vẫn còn nội dung khác
+
         clean_sub = re.sub(r'^(?:' + OPEN_BRACKETS + r'|\s*)?(?:\b(?:Phần|Quyển|Volume|Vol\.?)\b|\bP\.?|卷)\s*\d+[\s:.\-~～' + CLOSE_BRACKETS[1:-1] + r']*', '', t, flags=re.IGNORECASE).strip()
         if clean_sub:
             t = clean_sub
-        
-        # 3. Bỏ ngoặc đơn lẻ chứa số chương: [1], 「1」, (1), 【1】, 『1』
+
         t = re.sub(r'^' + OPEN_BRACKETS + r'\s*\d+\s*' + CLOSE_BRACKETS + r'[\s:.\-~～,，]*', '', t).strip()
-        
-        # 4. Bỏ các ngoặc tag chung ở đầu (nếu còn sót lại trước số chương): [VIP], 【Converter】, (Raw)
         t = re.sub(rf'^(?:(?:{ALL_BRACKETS})\s*)+', '', t).strip()
 
-        # 4b. Xử lý Phiên ngoại kèm Chương/Thứ/Số
         m_pn_chap = re.match(r'^(?:Phiên\s+ngoại|Ngoại\s+truyện|Phụ\s+chương|Tiền\s+truyện|Hậu\s+truyện|Trứng\s+màu|PN)\s*(?:Chương|Chapter|Thứ|Thu)\s*\d+\s*(?:chương)?\s*[:：\-\–\—\s~～,，.]*', t, flags=re.IGNORECASE)
         if m_pn_chap:
             t = 'Phiên ngoại: ' + t[m_pn_chap.end():].strip()
@@ -706,32 +1055,20 @@ class NovelChapterOrganizer:
             if m_pn_num:
                 t = f'Phiên ngoại {m_pn_num.group(1)}: ' + t[m_pn_num.end():].strip()
             else:
-                # 5a. Bỏ tiền tố kiểu "3 Chương 24:"
                 m_vc = re.match(r'^\d+\s+(?:Chương|Chapter|Chuong)\s*\d+\s*[:：\-\–\—\s~～,，.]*', t, flags=re.IGNORECASE)
                 if m_vc:
                     t = t[m_vc.end():].strip()
                 else:
-                    # 5b. Bỏ Thứ {chữ số} hoặc số chữ tiếng Việt (vd: Thứ mười sáu, Một, Hai mươi lăm, Sáu mươi tám...)
                     _, prefix_spelled = extract_vietnamese_spelled_number(t)
                     if prefix_spelled:
                         t = t[len(prefix_spelled):].strip()
                     else:
-                        # 5c. Bỏ tiền tố Chương/Chapter/Thứ/Thu/Hồi/Tiết/Tập/Thiết lập lại/Reset kèm số chương dạng chữ số
                         t = re.sub(r'^(?:Chương|Chapter|Thứ|Thu|Hồi|Tiết|Tập|Thiết lập lại|Đặt lại|Reset)\s*\d+\s*(?:chương)?\s*[:：\-\–\—\s~～,，.]*', '', t, flags=re.IGNORECASE).strip()
-        
-        # 6. Bỏ 第{n}章 / 第{n}回
+
         t = re.sub(r'^第\s*\d+\s*[章回节]\s*[:：\-\–\—\s~～,，.]*', '', t).strip()
-        
-        # 7. Bỏ số đầu theo sau bởi ký tự ngăn cách: 1., 1~, 1,, 1:, 1-, 001. 
         t = re.sub(r'^\d+\s*[,，~～.:：\-\–\—/|｜\)]+\s*', '', t).strip()
-
-        # 7b. Bỏ số đầu theo sau bởi khoảng trắng và chữ: 27 Cáo tinh -> Cáo tinh
         t = re.sub(r'^\d+\s+', '', t).strip()
-        
-        # 8. Bỏ các ký tự phân cách còn sót ở đầu chuỗi (: - ~ . ,)
         t = re.sub(r'^[:：\-\–\—\s~～.,，/|｜\)]+', '', t).strip()
-
-        # 9. Bỏ hậu tố trang web / watermark ở cuối tiêu đề nếu có (vd: - STV, - SangTacViet, - Đọc truyện online)
         t = re.sub(r'\s*[\-–—|｜]\s*(?:sangtacviet(?:\.pro|\.com)?|stv|đọc truyện(?:\s*online)?|bản cv|convert|truyencv)\s*$', '', t, flags=re.IGNORECASE).strip()
 
         if full:
@@ -739,10 +1076,10 @@ class NovelChapterOrganizer:
             if num is not None:
                 return f"Chương {num}: {t}" if t else f"Chương {num}"
         return t
+
     def process(self, title, current_chap=None):
         title = (title or "").strip()
 
-        # Idempotence: nếu gọi lại cùng 1 current_chap và title, trả về kết quả đã tính trước đó
         if (
             current_chap is not None
             and current_chap == self.last_global_chap
@@ -755,8 +1092,6 @@ class NovelChapterOrganizer:
         is_no_num = False
         main_num = self.extract_main_number(title)
         if self.force_sequence:
-            # Ép số chương tuần tự ĐANG BẬT: Đánh số tăng dần liên tục theo tiến trình tool cào
-            # Chương 0 (hoặc cur_seq == 0) là chương khởi đầu, không coi là chương phụ không số
             is_no_num = (main_num is None and not self.is_prologue(title) and (current_chap is None or current_chap > 0))
             if current_chap is not None and isinstance(current_chap, int) and current_chap >= 0:
                 cur_seq = current_chap
@@ -765,27 +1100,21 @@ class NovelChapterOrganizer:
             if cur_seq > 0:
                 self.chap_in_part = max(self.chap_in_part, cur_seq)
         else:
-            # Ép số chương tuần tự ĐANG TẮT: Đánh số theo tên chương thực tế
             is_no_num = (main_num is None and not self.is_prologue(title))
             if current_chap == 0 or (self.chap_in_part == 0 and (main_num is None or main_num == 0) and not self.has_seen_numbered):
                 cur_seq = 0
                 self.chap_in_part = 0
             elif main_num is not None and main_num > 0:
                 self.has_seen_numbered = True
-                
-                # TRƯỜNG HỢP 1: main_num nhỏ hơn hoặc bằng số chương hiện tại
-                # (Tác giả gõ nhầm số tiêu đề nhỏ hơn, vd: đang ở 306 gặp 300: Dung hội quán thông 4)
+
                 if main_num <= self.chap_in_part:
                     # Gặp truyện chia phần (web đánh số lại từ chương 1) hoặc trùng số: cứ đếm tiếp tục, không reset về 1!
-                    if self.chap_in_part > 10 and main_num <= 3:
-                        self.force_sequence = True
                     if current_chap is not None and isinstance(current_chap, int) and current_chap > self.chap_in_part:
                         cur_seq = current_chap
                     else:
                         cur_seq = self.chap_in_part + 1
                     self.chap_in_part = max(self.chap_in_part, cur_seq)
-                
-                # TRƯỜNG HỢP 2: main_num lớn hơn chap_in_part + 1 (bước nhảy)
+
                 elif main_num > self.chap_in_part + 1:
                     gap = main_num - (self.chap_in_part + 1)
                     last_t = getattr(self, 'last_title', '')
@@ -794,14 +1123,11 @@ class NovelChapterOrganizer:
                     stem_cur = re.sub(r'[\s\d~～.:：\-\–\—]+$', '', clean_cur).strip()
                     stem_last = re.sub(r'[\s\d~～.:：\-\–\—]+$', '', clean_last).strip()
                     is_same_series = bool(stem_cur and stem_last and (stem_cur == stem_last or stem_cur in stem_last or stem_last in stem_cur))
-                    
+
                     if is_same_series or gap > 5:
-                        # Tác giả gõ nhầm số chương (ví dụ sau 334 gõ 345 nhưng cùng tên "Cô độc là sinh mạng lễ vật")
-                        # Hoặc bước nhảy quá lớn (> 5 chương)
                         cur_seq = self.chap_in_part + 1
                         self.chap_in_part = cur_seq
                     else:
-                        # Nhảy cóc thật sự từ 1 đến 5 chương -> điền slot rỗng
                         missing_chaps = list(range(max(1, self.chap_in_part + 1), main_num))
                         cur_seq = main_num
                         self.chap_in_part = cur_seq
@@ -809,10 +1135,7 @@ class NovelChapterOrganizer:
                     cur_seq = main_num
                     self.chap_in_part = cur_seq
             else:
-                # KHÔNG CÓ SỐ CHƯƠNG (Chương phụ không số: "Lên khung cảm nghĩ", "Binh chủng biến động"...)
-                # Để không làm lệch bộ đếm 10 chương của các chương chính tiếp theo:
                 cur_seq = max(1, self.chap_in_part)
-                # Giữ nguyên self.chap_in_part để không đôn số chương chính tiếp theo lên +1!
 
         self.last_title = title
 
@@ -861,235 +1184,68 @@ class NovelChapterOrganizer:
 
     @classmethod
     def analyze_novel_parts(cls, chapters_list):
-        # Khóa cứng không phân chia phần
-        return False, "Chế độ phân chia phần đã được vô hiệu hóa (luôn cào liên tục toàn bộ)"
-    
-    @classmethod
-    def _original_analyze_novel_parts(cls, chapters_list):
         """
-        Phân tích toàn bộ danh sách chương (Canonical Chapter List hoặc DOM Menu TOC)
-        để tự động tính toán bộ truyện này có chia nhiều Phần/Quyển (multi-part) hay không.
-        
-        Trả về: (has_parts: bool, reason: str)
-        - has_parts = True: Truyện có nhiều Quyển/Phần -> Tool tự động BẬT [X] Tự động phân chia theo phần.
-        - has_parts = False: Truyện tuần tự liên tục -> Tool tự động TẮT [ ] Tự động phân chia theo phần.
+        Phân tích danh sách chương (Mục lục) để phát hiện truyện có chia phần/quyển trên SangTacViet.
+        Quy luật thực tế theo kiến trúc analysis_stv:
+        - Bỏ qua các chương thông báo / cảm ngôn / tranh minh họa (is_notice).
+        - Phát hiện Chương 1 lặp lại (seen_c1 >= 2) sau khi đã cào từ 10 chương trở lên.
+        - Hoặc số chương giảm đột ngột từ > 15 xuống <= 3.
+        - Tuyệt đối không dùng regex từ khóa Quyển/Phần/Tập/Volume.
         """
         if not chapters_list or not isinstance(chapters_list, list) or len(chapters_list) < 2:
-            return False, "Không đủ dữ liệu chương để phân tích (mặc định tuần tự)"
+            return False, "Không đủ dữ liệu chương để phân tích (mặc định truyện thường)"
 
         organizer = cls() if isinstance(cls, type) else cls
-        
-        # 1. Quét tìm từ khóa Quyển/Phần/Volume/Tập rõ ràng ở đầu tiêu đề
-        vol_pattern = re.compile(
-            r'^(?:' + OPEN_BRACKETS + r'|\s*)?(?:\b(?:Phần|Quyển|Volume|Vol\.?|Tập)\b|\bP\.?|卷)\s*(\d+)',
-            re.IGNORECASE
-        )
-        
-        max_vol_found = 1
-        vol_positions = []
-        for i, item in enumerate(chapters_list):
-            title = (item.get('title') if isinstance(item, dict) else str(item)) or ""
-            title = unicodedata.normalize('NFC', title.strip())
-            if organizer.is_notice(title):
-                continue
-            m = vol_pattern.search(title)
-            if m:
-                v_num = int(m.group(1))
-                if v_num >= 2:
-                    max_vol_found = max(max_vol_found, v_num)
-                    vol_positions.append((i + 1, v_num, title))
 
-        if max_vol_found >= 2:
-            first_vol = vol_positions[0]
-            reason = f"Phát hiện mục lục có phân chia Quyển/Phần (Quyển {first_vol[1]} tại chương {first_vol[0]}: '{first_vol[2][:40]}')"
-            return True, reason
-
-        # 2. Quét tìm hiện tượng tác giả RESET số chương về 1 (hoặc <= 3) giữa chừng trong mục lục
+        seen_c1 = 0
+        prev_num = None
         highest_chap_num = 0
-        reset_occurrences = []
-        seen_count = 0
-        
+
         for i, item in enumerate(chapters_list):
-            title = (item.get('title') if isinstance(item, dict) else str(item)) or ""
-            title = unicodedata.normalize('NFC', title.strip())
+            title = ""
+            num = None
+            if isinstance(item, dict):
+                title = (item.get('title') or '').strip()
+                num = item.get('chap_num')
+            elif isinstance(item, str):
+                title = item.strip()
+
+            title = unicodedata.normalize('NFC', title)
             if organizer.is_notice(title):
                 continue
-            if organizer.is_prologue(title):
-                # Nếu gặp prologue sau khi đã qua ít nhất 5 chương chính -> Dấu hiệu mở đầu quyển/phần mới
-                if seen_count >= 5 and highest_chap_num >= 5:
-                    reset_occurrences.append((i + 1, highest_chap_num, title))
-                continue
-                
-            real_num = organizer.extract_main_number(title)
-            if real_num is not None:
-                seen_count += 1
-                if highest_chap_num >= 5 and real_num == 1:
-                    reset_occurrences.append((i + 1, highest_chap_num, title))
-                elif highest_chap_num >= 20 and real_num <= 3 and real_num < (highest_chap_num - 15):
-                    reset_occurrences.append((i + 1, highest_chap_num, title))
-                else:
-                    highest_chap_num = max(highest_chap_num, real_num)
 
-        if reset_occurrences:
-            first_reset = reset_occurrences[0]
-            reason = f"Phát hiện số chương trong mục lục bị đánh số lại từ Chương 1 (tại chương {first_reset[0]} sau khi đã đạt Chương {first_reset[1]})"
-            return True, reason
+            if num is None and title:
+                num = organizer.extract_main_number(title)
 
-        return False, f"Mục lục đánh số tăng dần liên tục ({len(chapters_list)} chương, không có phân chia Phần/Quyển)"
+            if num is not None and num > 0:
+                if num == 1:
+                    seen_c1 += 1
+                    if i >= 10 and seen_c1 >= 2:
+                        reason = f"Phát hiện Chương 1 lặp lại ở vị trí thứ #{i + 1} (sau khi đã đạt Chương {highest_chap_num}): '{title[:50]}'"
+                        return True, reason
+
+                if prev_num is not None:
+                    if prev_num > 15 and num <= 3:
+                        reason = f"Phát hiện số chương giảm đột ngột từ {prev_num} xuống {num} tại vị trí thứ #{i + 1}: '{title[:50]}'"
+                        return True, reason
+
+                prev_num = num
+                highest_chap_num = max(highest_chap_num, num)
+
+        return False, f"Mục lục đánh số tăng dần liên tục ({len(chapters_list)} chương, không có chia phần)"
 
 
-def clean_chapter_header(lines, chapter_title, organizer=None):
-    """Làm sạch tiêu đề chương lặp lại ở đầu văn bản nội dung chương truyện."""
-    if lines is None:
-        return "" if isinstance(lines, str) else []
-    org = organizer or NovelChapterOrganizer()
-    is_str_input = isinstance(lines, str)
-    raw_lines = lines.splitlines() if is_str_input else lines
-    
-    cleaned_lines = []
-    content_started = False
-    watermark_re = re.compile(
-        r'(?i)(?:^@?Bạn đang đọc|Đọc\s*(?:truyện\s*)?tại|sangtacviet|'
-        r'Tải\s*ảnh\s*[:：]|Scan\s*[:：]|'
-        r'đọc\s*sách[!！]|(?:Mạo\s*xưng|nạp)\s*\d+.*(?:VIP|vé\s*điểm)|VIP\s*vé\s*điểm|'
-        r'[\(\{（【\[]?\s*Thời\s*gian\s*hoạt\s*động\s*[:：])'
-    )
-    for i, line in enumerate(raw_lines):
-        line_strip = line.strip()
-        if not line_strip:
-            if content_started:
-                cleaned_lines.append(line)
-            continue
-        if watermark_re.search(line_strip):
-            continue
-        if not content_started and i < 8:
-            line_lower = line.lower()
-            if '[convert]' in line_lower:
-                continue
-            
-            is_hdr_match = False
-            line_num = org.extract_main_number(line_strip)
-            title_num = org.extract_main_number(chapter_title) if chapter_title else None
-            clean_l = org.clean_title_for_display(line_strip).lower()
-            clean_t = org.clean_title_for_display(chapter_title).lower() if chapter_title else ""
-            
-            # 1. Trùng số chương và có dấu hiệu tiêu đề (từ khóa hoặc phân cách hoặc nội dung khớp)
-            if line_num is not None and title_num is not None and line_num == title_num:
-                if (clean_l and clean_t and (clean_l == clean_t or clean_l in clean_t or clean_t in clean_l)) or \
-                   re.match(r'^(?:' + ALL_BRACKETS + r'|\s*)*(?:chương|chapter|thứ|thu|hồi|tiết|第)', line_lower) or \
-                   re.match(r'^\s*(?:' + OPEN_BRACKETS + r'|\d+\s*[,~.:：\-\–\—\)])', line_strip):
-                    is_hdr_match = True
-            
-            # 2. Hoặc trùng tiêu đề sạch sau khi bóc tách
-            if not is_hdr_match and clean_l and clean_t:
-                if clean_l == clean_t or (len(clean_l) >= 4 and clean_l in clean_t) or (len(clean_t) >= 4 and clean_t in clean_l):
-                    is_hdr_match = True
-                    
-            # 3. Hoặc cả hai đều là Notice hoặc Prologue trùng nhau
-            if not is_hdr_match:
-                if (org.is_notice(line_strip) and (not chapter_title or org.is_notice(chapter_title))) or \
-                   (org.is_prologue(line_strip) and (not chapter_title or org.is_prologue(chapter_title))):
-                    if not clean_t or clean_l == clean_t or clean_l in clean_t or clean_t in clean_l:
-                        is_hdr_match = True
-                        
-            if is_hdr_match:
-                continue
-            content_started = True
-            cleaned_lines.append(line)
-        else:
-            content_started = True
-            cleaned_lines.append(line)
-            
-    if is_str_input:
-        return "\n".join(cleaned_lines)
-    return cleaned_lines
 
+# =====================================================================
+# MODULE: mangstv/phanthichhost.py
+# =====================================================================
 
-def get_canonical_chapter_title(current_chap, raw_title="", stv_canonical_chapters=None, organizer=None):
-    """
-    Đối soát và chuẩn hóa tiêu đề chương giữa raw_title (DOM reader) và STV Canonical TOC.
-    Chuẩn hóa các định dạng [36] Chương 82:, Thứ 1 chương, 1~, 1,, 「1」 về định dạng chuẩn 'Chương {num}: {tên}'.
-    """
-    org = organizer or NovelChapterOrganizer()
-    canon_list = stv_canonical_chapters
-    canon_title = ""
-    if canon_list and isinstance(canon_list, list):
-        # 1. Tìm theo số chương trong danh sách mục lục chuẩn
-        canon_item = None
-        for item in canon_list:
-            if isinstance(item, dict):
-                num = item.get('chap_num')
-                if num is None:
-                    num = org.extract_main_number(item.get('title', ''))
-                    item['chap_num'] = num
-                if num == current_chap:
-                    canon_item = item
-                    break
-        # 2. Fallback theo index
-        if not canon_item:
-            if current_chap == 0 and len(canon_list) > 0 and canon_list[0].get('chap_num') in (0, None):
-                canon_item = canon_list[0]
-            elif 1 <= current_chap <= len(canon_list):
-                if canon_list[0].get('chap_num') == 0:
-                    if current_chap < len(canon_list):
-                        canon_item = canon_list[current_chap]
-                else:
-                    canon_item = canon_list[current_chap - 1]
+# -*- coding: utf-8 -*-
+"""
+Hồ sơ phân tích cấu trúc và đặc tính kỹ thuật của từng nguồn truyện trên SangTacViet.
+"""
 
-        if canon_item:
-            if isinstance(canon_item, dict):
-                canon_title = canon_item.get('title', '').strip()
-            elif isinstance(canon_item, str):
-                canon_title = canon_item.strip()
-
-    # Nếu raw_title không hợp lệ
-    if not raw_title or raw_title in ["_", "...", ""] or "đang tải" in raw_title.lower():
-        return canon_title if canon_title else f"Chương {current_chap}"
-
-    is_notice_or_phu = org.is_notice(raw_title)
-
-    if not is_notice_or_phu:
-        raw_num = org.extract_main_number(raw_title)
-
-        # 1. Nếu raw_title bị lệch số chương khi đang cào chương > 10
-        if raw_num is not None and current_chap > 10 and raw_num != current_chap:
-            # KIỂM TRA CHẶT CHẼ: Tuyệt đối không tráo đổi tên nếu nội dung tiêu đề raw_title và canon_title hoàn toàn khác nhau!
-            # (Tránh trường hợp trang đang mở Chương 463 nhưng lại gán tên Chương 461 trong khi ruột là của 463).
-            sub_raw = org.clean_title_for_display(raw_title).strip()
-            sub_canon = org.clean_title_for_display(canon_title).strip() if canon_title else ""
-            c_num = org.extract_main_number(canon_title) if canon_title else None
-
-            # Trường hợp A: Tác giả reset số chương về 1 (hoặc <= 3) ở Quyển/Phần mới (vd: Quyển 2 Chương 1 khi đang là Chương 326)
-            if raw_num <= 3:
-                # Giữ nguyên đúng tiêu đề chương gốc của tác giả để nhận biết
-                return f"Chương {raw_num}: {sub_raw}" if sub_raw else raw_title
-
-            # Trường hợp B: Số chương lệch do tác giả gõ nhầm 1 số hoặc lệch chương 0 (chênh lệch đúng 1 đơn vị) VÀ subtitle tương đồng
-            is_adjacent = abs(raw_num - current_chap) == 1
-            is_similar_subtitle = False
-            if sub_raw and sub_canon:
-                sr_low = sub_raw.lower()
-                sc_low = sub_canon.lower()
-                if sr_low in sc_low or sc_low in sr_low:
-                    is_similar_subtitle = True
-                else:
-                    import difflib
-                    if difflib.SequenceMatcher(None, sr_low, sc_low).ratio() >= 0.5:
-                        is_similar_subtitle = True
-
-            if canon_title and (c_num is None or c_num == current_chap) and (is_adjacent or is_similar_subtitle):
-                return canon_title
-
-            # Trường hợp C: raw_num và current_chap lệch nhau từ 2 chương trở lên và subtitle KHÔNG tương đồng:
-            # Đây là HAI CHƯƠNG HOÀN TOÀN KHÁC NHAU! PHẢI GIỮ NGUYÊN TÊN THỰC CỦA DOM để các tầng kiểm tra phát hiện sai chương!
-            return f"Chương {raw_num}: {sub_raw}" if sub_raw else raw_title
-
-        # 2. Chuẩn hóa tiêu đề có ngoặc chỉ mục thừa hoặc dạng đặc biệt (vd: [36] Chương 82: ..., Thứ 1 chương, 1~, 「1」)
-        if raw_num is not None:
-            sub_title = org.clean_title_for_display(raw_title)
-            return f"Chương {raw_num}: {sub_title}" if sub_title else f"Chương {raw_num}"
-
-    return raw_title
+import urllib.parse
 
 
 class STVHostProfile:
@@ -1475,6 +1631,19 @@ class STVHostAnalyzer:
         return "\n".join(banner_lines)
 
 
+
+# =====================================================================
+# MODULE: mangstv/phantichurl.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Các hàm phân tích, chuẩn hóa URL và trích xuất thông tin trạng thái truyện trên SangTacViet.
+"""
+
+import urllib.parse
+
+
 def normalize_stv_url(url) -> str:
     """
     Chuẩn hóa URL SangTacViet thành chuỗi URL hợp lệ (string):
@@ -1537,7 +1706,6 @@ def parse_stv_url(url: str):
 
 
 def extract_stv_novel_identity(url: str) -> dict:
-    import urllib.parse
     """
     Trích xuất toàn diện thông tin nhận diện nguồn truyện SangTacViet người dùng chỉ định:
     Trả về dict: {
@@ -1741,1614 +1909,52 @@ def get_stv_meta_and_tab_status(d):
 
 
 
-class TruyenScraperApp(QMainWindow):
-    signal_log = pyqtSignal(str)
-    signal_warn = pyqtSignal(str)
-    signal_live = pyqtSignal(str, str)
-    signal_run_on_main = pyqtSignal(object)
-
-    def get_installed_browsers(self):
-        browsers = []
-        paths = {
-            "Chrome": [
-                os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
-                os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
-                os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe")
-            ],
-            "Edge": [
-                os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
-                os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe")
-            ],
-            "Firefox": [
-                os.path.expandvars(r"%ProgramFiles%\Mozilla Firefox\firefox.exe"),
-                os.path.expandvars(r"%ProgramFiles(x86)%\Mozilla Firefox\firefox.exe"),
-                os.path.expandvars(r"%LocalAppData%\Mozilla Firefox\firefox.exe")
-            ]
-        }
-        for name, locations in paths.items():
-            for loc in locations:
-                if os.path.exists(loc):
-                    browsers.append(name)
-                    break
-        if not browsers:
-            browsers = ["Chrome"]
-        browsers.append("Tùy chỉnh (.exe)")
-        return browsers
-
-    def load_settings(self):
-        import json
-        settings_path = os.path.join(get_caidataudio_dir(), "settings.json")
-        try:
-            if os.path.exists(settings_path):
-                with open(settings_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    if "browser" in data and data["browser"] in self.installed_browsers:
-                        self.browser_var.set(data["browser"])
-                    if "custom_path" in data and os.path.exists(data["custom_path"]):
-                        self.custom_browser_path_var.set(data["custom_path"])
-                    if "root_dir" in data and os.path.exists(data["root_dir"]):
-                        self.root_dir.set(data["root_dir"])
-                    if "proxy" in data:
-                        self.proxy_var.set(data["proxy"])
-                    if "dns" in data:
-                        self.dns_var.set(data["dns"])
-                    if "custom_dns" in data:
-                        self.custom_dns_var.set(data["custom_dns"])
-                    if "network_mode" in data:
-                        self.network_mode_var.set(data["network_mode"])
-                    if "sim_scroll" in data:
-                        self.sim_scroll_var.set(data["sim_scroll"])
-                    if "sim_random" in data:
-                        self.sim_random_var.set(data["sim_random"])
-                    if "sim_scroll_time_min" in data:
-                        self.sim_scroll_time_min_var.set(data["sim_scroll_time_min"])
-                    if "sim_scroll_time_max" in data:
-                        self.sim_scroll_time_max_var.set(data["sim_scroll_time_max"])
-                    if "sim_scroll_on" in data:
-                        self.sim_scroll_on_var.set(data["sim_scroll_on"])
-                    if "profile" in data and data["profile"]:
-                        self.profile_var.set(data["profile"])
-                    if "sim_scroll_off" in data:
-                        self.sim_scroll_off_var.set(data["sim_scroll_off"])
-                    if "force_sequence" in data:
-                        self.force_sequence_var.set(data["force_sequence"])
-                    if "unattended_mode" in data:
-                        self.unattended_mode_var.set(data["unattended_mode"])
-        except Exception:
-            pass
-
-    def save_settings(self, *args):
-        import json
-        data = {
-            "browser": self.browser_var.get(),
-            "custom_path": self.custom_browser_path_var.get(),
-            "root_dir": self.root_dir.get(),
-            "proxy": self.proxy_var.get(),
-            "dns": self.dns_var.get(),
-            "custom_dns": self.custom_dns_var.get(),
-            "network_mode": self.network_mode_var.get(),
-            "sim_scroll": self.sim_scroll_var.get(),
-            "sim_random": self.sim_random_var.get(),
-            "sim_scroll_time_min": self.sim_scroll_time_min_var.get(),
-            "sim_scroll_time_max": self.sim_scroll_time_max_var.get(),
-            "sim_scroll_on": self.sim_scroll_on_var.get(),
-            "profile": self.profile_var.get(),
-            "sim_scroll_off": self.sim_scroll_off_var.get(),
-            "force_sequence": self.force_sequence_var.get(),
-            "unattended_mode": self.unattended_mode_var.get()
-        }
-        settings_path = os.path.join(get_caidataudio_dir(), "settings.json")
-        try:
-            os.makedirs(get_caidataudio_dir(), exist_ok=True)
-            with open(settings_path, "w", encoding="utf-8") as f:
-                json.dump(data, f)
-        except Exception:
-            pass
-
-    def __init__(self):
-        super().__init__()
-        get_thread_dispatcher()
-        
-        self.signal_log.connect(self._do_log)
-        self.signal_warn.connect(self._do_warn)
-        self.signal_live.connect(self._do_live)
-        self.signal_run_on_main.connect(self._do_run_on_main)
-        
-        self.installed_browsers = self.get_installed_browsers()
-        self.setWindowTitle("Cào STV - Tác giả: Lâm Chủ Bảo Toàn")
-        self.resize(1100, 780)
-        self.setStyleSheet('''
-            QMainWindow { background-color: #1a1a1c; }
-            QWidget { background-color: #1a1a1c; color: #e0e0e0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 9.5pt; }
-            QLabel { color: #dcdcdc; }
-            QLineEdit { background-color: #252528; color: #ffffff; border: 1px solid #3d3d42; padding: 4px 6px; border-radius: 4px; }
-            QLineEdit:focus { border: 1px solid #0078d4; }
-            QComboBox { background-color: #252528; color: #ffffff; border: 1px solid #3d3d42; padding: 3px 6px; border-radius: 4px; }
-            QComboBox:focus { border: 1px solid #0078d4; }
-            QComboBox QAbstractItemView { background-color: #252528; color: #ffffff; selection-background-color: #005fb8; border: 1px solid #3d3d42; }
-            QSpinBox { background-color: #252528; color: #ffffff; border: 1px solid #3d3d42; padding: 2px 4px; border-radius: 4px; }
-            QSpinBox:focus { border: 1px solid #0078d4; }
-            QPushButton { background-color: #333338; color: #ffffff; border: 1px solid #4a4a52; padding: 4px 10px; border-radius: 4px; font-weight: 500; font-size: 9.5pt; }
-            QPushButton:hover { background-color: #44444c; border-color: #60606a; }
-            QPushButton:disabled { background-color: #222225; color: #666666; border: 1px solid #2e2e32; }
-            QPushButton#accent { background-color: #005fb8; border: 1px solid #0078d4; font-weight: bold; font-size: 10pt; color: #ffffff; }
-            QPushButton#accent:hover { background-color: #0078d4; }
-            QCheckBox { spacing: 6px; color: #d0d0d0; }
-            QCheckBox::indicator { width: 14px; height: 14px; }
-            QGroupBox { border: 1px solid #35353a; border-radius: 6px; margin-top: 10px; padding: 10px 8px 8px 8px; font-weight: bold; }
-            QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; left: 10px; padding: 0 5px; color: #4daafc; font-weight: bold; }
-            QTextEdit { background-color: #161618; color: #e0e0e0; border: 1px solid #323236; border-radius: 4px; }
-            QSplitter::handle { background-color: #2a2a2e; width: 4px; }
-            QSplitter::handle:hover { background-color: #0078d4; }
-        ''')
-
-        # Variables
-        self.save_dir = MockVar("")
-        self.root_dir = MockVar("")
-        self.novel_name_var = MockVar("")
-        self.novel_status_var = MockVar("Đang Ra")
-        self.browser_var = MockVar(self.installed_browsers[0])
-        self.custom_browser_path_var = MockVar("")
-        
-        self.proxy_var = MockVar("")
-        self.dns_var = MockVar("Google (8.8.8.8, 8.8.4.4)")
-        self.custom_dns_var = MockVar("")
-        
-        # VPN Extension variables
-        self.network_mode_var = MockVar("🌐 Mạng Mặc Định (Trực tiếp)")
-        
-        self.headless_var = MockVar(False)
-        self.format_var = MockVar("Cũ (Chia 10 chương/file)")
-        self.close_browser_var = MockVar(False)
-        self.force_sequence_var = MockVar(False)
-        self.auto_part_var = MockVar(False)
-        self.unattended_mode_var = MockVar(True)
-        self.profile_var = MockVar("chrome")
-        
-        self.sim_scroll_var = MockVar(True)
-        self.sim_random_var = MockVar(False)
-        self.sim_scroll_time_min_var = MockVar(2)
-        self.sim_scroll_time_max_var = MockVar(4)
-        self.sim_scroll_on_var = MockVar(2)
-        self.sim_scroll_off_var = MockVar(2)
-        self.scroll_down_var = MockVar(True)
-        self.add_title_var = MockVar(True)
-        self.block_ads_var = MockVar(False)
-        
-        self.load_settings()
-        
-        self.browser_var.trace_add("write", lambda: self.save_settings())
-        self.custom_browser_path_var.trace_add("write", lambda: self.save_settings())
-        self.proxy_var.trace_add("write", lambda: self.save_settings())
-        self.dns_var.trace_add("write", lambda: self.save_settings())
-        self.custom_dns_var.trace_add("write", lambda: self.save_settings())
-        self.network_mode_var.trace_add("write", lambda: self.save_settings())
-        self.force_sequence_var.trace_add("write", lambda: self.save_settings())
-        self.auto_part_var.trace_add("write", lambda: self.save_settings())
-        self.unattended_mode_var.trace_add("write", lambda: self.save_settings())
-        
-        self.sim_scroll_var.trace_add("write", lambda: self.save_settings())
-        self.sim_random_var.trace_add("write", lambda: self.save_settings())
-        self.sim_scroll_time_min_var.trace_add("write", lambda: self.save_settings())
-        self.sim_scroll_time_max_var.trace_add("write", lambda: self.save_settings())
-        self.sim_scroll_on_var.trace_add("write", lambda: self.save_settings())
-        self.sim_scroll_off_var.trace_add("write", lambda: self.save_settings())
-        
-        self.driver = None
-        self.current_browser = "Chrome"
-        
-        self.pause_event = threading.Event()
-        self.pause_event.set()
-        self.is_paused = False
-        self.visited_cids = set()
-        self.visited_urls = set()
-        self.visited_titles = set()
-        self.stv_canonical_chapters = None
-        self.batch_queue = []
-        self.current_batch_index = -1
-        self.is_running_batch = False
-        self.is_auto_start_mode = False
-
-        self.setup_ui()
-
-    def setup_ui(self):
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QHBoxLayout(central_widget)
-        main_layout.setContentsMargins(6, 6, 6, 6)
-        main_layout.setSpacing(6)
-        
-        self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        main_layout.addWidget(self.splitter)
-        
-        # --- LEFT PANEL (Controls + Console Log) ---
-        self.left_panel = QWidget()
-        left_layout = QVBoxLayout(self.left_panel)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(6)
-        
-        # =========================================================================
-        # 1. GROUP: THÔNG TIN TRUYỆN & CHƯƠNG CÀO
-        # =========================================================================
-        group_novel = QGroupBox("📖 1. Thông Tin Truyện && Chương Cào")
-        grid_novel = QGridLayout(group_novel)
-        grid_novel.setContentsMargins(8, 12, 8, 8)
-        grid_novel.setHorizontalSpacing(8)
-        grid_novel.setVerticalSpacing(6)
-        
-        # Row 0: Link Menu / Link Đọc STV
-        grid_novel.addWidget(QLabel("Link STV:"), 0, 0)
-        
-        url_layout = QVBoxLayout()
-        url_layout.setSpacing(2)
-
-        self.url_debounce_timer = QTimer(self)
-        self.url_debounce_timer.setSingleShot(True)
-        self.url_debounce_timer.timeout.connect(self._check_url_and_prompt)
-
-        self.url_entry = QLineEdit()
-        self.url_entry.setPlaceholderText("Dán link trang Menu hoặc link đọc chương SangTacViet vào đây...")
-        self.url_entry.textChanged.connect(self.on_url_changed)
-        self.url_entry.returnPressed.connect(self._check_url_and_prompt)
-        url_layout.addWidget(self.url_entry)
-        
-        self.lbl_detect_hint = QLabel("")
-        self.lbl_detect_hint.setWordWrap(True)
-        self.lbl_detect_hint.setStyleSheet("color: #FFC107; font-size: 11px; font-weight: bold; padding: 2px;")
-        self.lbl_detect_hint.hide()
-        url_layout.addWidget(self.lbl_detect_hint)
-        grid_novel.addLayout(url_layout, 0, 1)
-        
-        row0_right = QHBoxLayout()
-        row0_right.setSpacing(6)
-        
-        self.btn_load_info = QPushButton("🔄 Tải Thông Tin")
-        self.btn_load_info.setToolTip("Tải thông tin truyện lên giao diện để chỉnh sửa thủ công")
-        self.btn_load_info.setStyleSheet("background-color: #0078d4; color: white; font-weight: bold; padding: 4px 8px;")
-        self.btn_load_info.setMinimumWidth(110)
-        self.btn_load_info.clicked.connect(lambda: self.load_st_info(auto_start_after=False))
-        row0_right.addWidget(self.btn_load_info)
-
-        self.btn_batch_file = QPushButton("📋 Nạp File Link TXT")
-        self.btn_batch_file.setToolTip("Nạp file .txt chứa danh sách link (phân tách bằng dấu phẩy hoặc xuống dòng) để cào hàng loạt tự động từ A-Z")
-        self.btn_batch_file.setStyleSheet("background-color: #107c41; color: white; font-weight: bold; padding: 4px 8px;")
-        self.btn_batch_file.setMinimumWidth(130)
-        self.btn_batch_file.clicked.connect(self.load_batch_txt_file)
-        row0_right.addWidget(self.btn_batch_file)
-
-        grid_novel.addLayout(row0_right, 0, 2)
-        
-        # Row 1: Tên truyện + Trạng thái + Chọn truyện cũ
-        grid_novel.addWidget(QLabel("Tên truyện:"), 1, 0)
-        self.novel_name_entry = QLineEdit()
-        self.novel_name_entry.setPlaceholderText("Tên thư mục lưu truyện...")
-        self.novel_name_entry.textChanged.connect(self.novel_name_var.set)
-        grid_novel.addWidget(self.novel_name_entry, 1, 1)
-        
-        row1_right = QHBoxLayout()
-        row1_right.setSpacing(6)
-        row1_right.addWidget(QLabel("Trạng thái:"))
-        self.combo_status = QComboBox()
-        self.combo_status.addItems(["Hoàn Thành", "Đang Ra", "Tạm Ngưng"])
-        self.combo_status.setCurrentText(self.novel_status_var.get())
-        self.combo_status.currentTextChanged.connect(self.novel_status_var.set)
-        self.combo_status.setMinimumWidth(110)
-        row1_right.addWidget(self.combo_status)
-        
-        btn_resume = QPushButton("📂 Chọn Truyện Cũ (Cào tiếp)")
-        btn_resume.setStyleSheet("font-weight: bold; padding: 4px 8px;")
-        btn_resume.clicked.connect(self.choose_old_novel)
-        row1_right.addWidget(btn_resume)
-        
-        self.btn_refill_missing = QPushButton("🩹 Cào Bù Chương Thiếu")
-        self.btn_refill_missing.setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; padding: 4px 8px;")
-        self.btn_refill_missing.setToolTip("Quét và cào lại các chương bị thiếu, lỗi tải hoặc đánh dấu rỗng trong truyện này")
-        self.btn_refill_missing.clicked.connect(self.on_click_refill_missing_button)
-        row1_right.addWidget(self.btn_refill_missing)
-        grid_novel.addLayout(row1_right, 1, 2)
-        
-        # Row 2: Phạm vi chương + Thống kê + Tài khoản/Mật khẩu
-        grid_novel.addWidget(QLabel("Chương cào:"), 2, 0)
-        
-        row2_left = QHBoxLayout()
-        row2_left.setSpacing(6)
-        self.start_chap_entry = QLineEdit()
-        self.start_chap_entry.setPlaceholderText("Từ")
-        self.start_chap_entry.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.start_chap_entry.setFixedWidth(55)
-        self.start_chap_entry.textChanged.connect(self.on_start_chap_changed)
-        row2_left.addWidget(self.start_chap_entry)
-        
-        lbl_to = QLabel("➜")
-        lbl_to.setStyleSheet("color: #888888; font-weight: bold;")
-        row2_left.addWidget(lbl_to)
-        
-        self.end_chap_entry = QLineEdit()
-        self.end_chap_entry.setPlaceholderText("Đến")
-        self.end_chap_entry.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.end_chap_entry.setFixedWidth(55)
-        row2_left.addWidget(self.end_chap_entry)
-        
-        self.lbl_info = QLabel("Đã Cào: ? | Online: ?")
-        self.lbl_info.setStyleSheet("background-color: #242426; color: #ff9800; font-weight: bold; border: 1px solid #3d3d42; border-radius: 4px; padding: 3px 8px;")
-        row2_left.addWidget(self.lbl_info)
-        row2_left.addStretch()
-        grid_novel.addLayout(row2_left, 2, 1)
-        
-        auth_layout = QHBoxLayout()
-        auth_layout.setSpacing(6)
-        auth_layout.addWidget(QLabel("👤 TK:"))
-        self.user_entry = QLineEdit("Shu.0311")
-        self.user_entry.setMinimumWidth(110)
-        auth_layout.addWidget(self.user_entry, stretch=1)
-        
-        auth_layout.addWidget(QLabel("MK:"))
-        self.pwd_entry = QLineEdit("Shu.mahiru.0311")
-        self.pwd_entry.setEchoMode(QLineEdit.EchoMode.Password)
-        self.pwd_entry.setMinimumWidth(125)
-        auth_layout.addWidget(self.pwd_entry, stretch=1)
-        
-        self.btn_toggle_pwd = QPushButton("👁️")
-        self.btn_toggle_pwd.setFixedSize(28, 26)
-        self.btn_toggle_pwd.setToolTip("Hiện / Ẩn mật khẩu")
-        self.btn_toggle_pwd.setStyleSheet("QPushButton { background-color: #2e2e34; border: 1px solid #44444a; padding: 0px; font-size: 11pt; border-radius: 3px; } QPushButton:hover { background-color: #3e3e46; border-color: #0078d4; }")
-        self.btn_toggle_pwd.clicked.connect(self.toggle_password_visibility)
-        auth_layout.addWidget(self.btn_toggle_pwd)
-        
-        self.btn_clear_login = QPushButton("🗑 Đăng Xuất")
-        self.btn_clear_login.setStyleSheet("background-color: #b71c1c; color: white; padding: 3px 8px; font-weight: bold;")
-        self.btn_clear_login.clicked.connect(self.clear_browser_login)
-        auth_layout.addWidget(self.btn_clear_login)
-        grid_novel.addLayout(auth_layout, 2, 2)
-        
-        # Row 3: Thư mục tổng (Root) & Định dạng xuất
-        grid_novel.addWidget(QLabel("Nơi lưu:"), 3, 0)
-        
-        save_path_layout = QHBoxLayout()
-        save_path_layout.setSpacing(6)
-        self.root_dir_label = QLabel(self.root_dir.get())
-        self.root_dir_label.setStyleSheet("background-color: #1f1f22; color: #4caf50; font-family: Consolas, monospace; font-size: 9pt; border: 1px solid #35353a; border-radius: 4px; padding: 4px 8px;")
-        save_path_layout.addWidget(self.root_dir_label, stretch=1)
-        
-        btn_root = QPushButton("📁 Chọn Thư Mục")
-        btn_root.clicked.connect(self.choose_root_directory)
-        save_path_layout.addWidget(btn_root)
-        grid_novel.addLayout(save_path_layout, 3, 1)
-        
-        format_layout = QHBoxLayout()
-        format_layout.setSpacing(6)
-        format_layout.addWidget(QLabel("Định dạng:"))
-        self.format_combo = QComboBox()
-        self.format_combo.addItems(["Cũ (Chia 10 chương/file)", "Mới (Gộp 1 file có tag #vol, #ch)"])
-        self.format_combo.setCurrentText(self.format_var.get())
-        self.format_combo.currentTextChanged.connect(self.format_var.set)
-        format_layout.addWidget(self.format_combo, stretch=1)
-        grid_novel.addLayout(format_layout, 3, 2)
-        
-        left_layout.addWidget(group_novel)
-        
-        # =========================================================================
-        # 2. GROUP: TRÌNH DUYỆT & KẾT NỐI MẠNG
-        # =========================================================================
-        group_env = QGroupBox("🌐 2. Trình Duyệt && Kết Nối Mạng")
-        grid_env = QGridLayout(group_env)
-        grid_env.setContentsMargins(8, 12, 8, 8)
-        grid_env.setHorizontalSpacing(8)
-        grid_env.setVerticalSpacing(6)
-        
-        # Row 0: Trình duyệt & Profile
-        grid_env.addWidget(QLabel("Trình duyệt:"), 0, 0)
-        
-        browser_layout = QHBoxLayout()
-        browser_layout.setSpacing(6)
-        self.browser_combo = QComboBox()
-        self.browser_combo.addItems(self.installed_browsers)
-        self.browser_combo.setCurrentText(self.browser_var.get())
-        self.browser_combo.currentTextChanged.connect(self.browser_var.set)
-        self.browser_combo.currentTextChanged.connect(self.on_browser_selected)
-        self.browser_combo.setMinimumWidth(110)
-        browser_layout.addWidget(self.browser_combo)
-        
-        self.custom_browser_label = QLabel(self.custom_browser_path_var.get())
-        self.custom_browser_label.setStyleSheet("color: gray;")
-        browser_layout.addWidget(self.custom_browser_label)
-        browser_layout.addStretch()
-        grid_env.addLayout(browser_layout, 0, 1)
-        
-        profile_layout = QHBoxLayout()
-        profile_layout.setSpacing(6)
-        profile_layout.addWidget(QLabel("Profile:"))
-        self.profile_combo = QComboBox()
-        def _on_profile_changed(text):
-            if text:
-                self.profile_var.set(text)
-                if hasattr(self, 'browser_profiles') and hasattr(self, 'current_browser'):
-                    self.browser_profiles[self.current_browser] = text
-                if hasattr(self, 'save_settings'):
-                    try:
-                        self.save_settings()
-                    except Exception:
-                        pass
-        self.profile_combo.currentTextChanged.connect(_on_profile_changed)
-        self.profile_combo.setMinimumWidth(105)
-        profile_layout.addWidget(self.profile_combo, stretch=1)
-        
-        self.btn_open_profile = QPushButton("📁 Mở Thư Mục")
-        self.btn_open_profile.setStyleSheet("background-color: #2e7d32; color: white; font-weight: bold; padding: 4px 8px;")
-        self.btn_open_profile.setToolTip("Mở trực tiếp thư mục Profile trình duyệt trong Windows Explorer")
-        self.btn_open_profile.clicked.connect(self.open_current_profile_dir)
-        profile_layout.addWidget(self.btn_open_profile)
-        
-        self.btn_add_profile = QPushButton("➕ Thêm")
-        self.btn_add_profile.setToolTip("Tạo thêm một thư mục Profile riêng biệt mới")
-        self.btn_add_profile.clicked.connect(self.add_new_profile)
-        profile_layout.addWidget(self.btn_add_profile)
-        
-        self.btn_del_profile = QPushButton("🗑️ Xóa")
-        self.btn_del_profile.setStyleSheet("background-color: #c62828; color: white; padding: 4px 8px;")
-        self.btn_del_profile.setToolTip("Xóa thư mục Profile đang chọn")
-        self.btn_del_profile.clicked.connect(self.delete_current_profile)
-        profile_layout.addWidget(self.btn_del_profile)
-        grid_env.addLayout(profile_layout, 0, 2)
-        
-        # Row 1: DNS & Chế độ Mạng / Proxy
-        grid_env.addWidget(QLabel("DNS Trình duyệt:"), 1, 0)
-        
-        dns_layout = QHBoxLayout()
-        dns_layout.setSpacing(6)
-        self.dns_combo = QComboBox()
-        self.dns_combo.addItems([
-            "Mặc định hệ thống", 
-            "Google (8.8.8.8, 8.8.4.4)", 
-            "Cloudflare (1.1.1.1)", 
-            "AdGuard (Chặn QC)",
-            "Tùy chỉnh DoH URL..."
-        ])
-        self.dns_combo.setCurrentText(self.dns_var.get())
-        self.dns_combo.currentTextChanged.connect(self.dns_var.set)
-        self.dns_combo.setMinimumWidth(150)
-        dns_layout.addWidget(self.dns_combo)
-        
-        self.custom_dns_entry = QLineEdit()
-        self.custom_dns_entry.setPlaceholderText("Nhập link DoH (VD: https://dns.google/dns-query)")
-        self.custom_dns_entry.setText(self.custom_dns_var.get())
-        self.custom_dns_entry.textChanged.connect(self.custom_dns_var.set)
-        self.custom_dns_entry.setVisible(self.dns_var.get() == "Tùy chỉnh DoH URL...")
-        def on_dns_changed(val):
-            self.custom_dns_entry.setVisible(val == "Tùy chỉnh DoH URL...")
-        self.dns_combo.currentTextChanged.connect(on_dns_changed)
-        dns_layout.addWidget(self.custom_dns_entry, stretch=1)
-        grid_env.addLayout(dns_layout, 1, 1)
-        
-        net_mode_layout = QHBoxLayout()
-        net_mode_layout.setSpacing(6)
-        net_mode_layout.addWidget(QLabel("Chế độ:"))
-        self.network_mode_combo = QComboBox()
-        self.network_mode_combo.addItems([
-            "🌐 Mạng Mặc Định (Trực tiếp / Vượt Tường Lửa)",
-            "🤖 Cài Proton VPN (Mở Tab Cài Đặt)",
-            "⚙️ Proxy Thủ Công (Nhập IP:Port)"
-        ])
-        self.network_mode_combo.setCurrentText(self.network_mode_var.get())
-        self.network_mode_combo.currentTextChanged.connect(self.network_mode_var.set)
-        self.network_mode_combo.setMinimumWidth(210)
-        net_mode_layout.addWidget(self.network_mode_combo, stretch=1)
-        
-        self.w_manual_proxy = QWidget()
-        l_proxy = QHBoxLayout(self.w_manual_proxy)
-        l_proxy.setContentsMargins(0, 0, 0, 0)
-        l_proxy.setSpacing(4)
-        l_proxy.addWidget(QLabel("IP:Port:"))
-        self.proxy_entry = QLineEdit()
-        self.proxy_entry.setPlaceholderText("VD: 127.0.0.1:8080")
-        self.proxy_entry.setText(self.proxy_var.get())
-        self.proxy_entry.textChanged.connect(self.proxy_var.set)
-        self.proxy_entry.setFixedWidth(120)
-        l_proxy.addWidget(self.proxy_entry)
-        net_mode_layout.addWidget(self.w_manual_proxy)
-        
-        def update_network_ui(val):
-            self.w_manual_proxy.setVisible(False)
-            if "Proxy Thủ Công" in val:
-                self.w_manual_proxy.setVisible(True)
-                
-        self.network_mode_combo.currentTextChanged.connect(update_network_ui)
-        update_network_ui(self.network_mode_combo.currentText())
-        grid_env.addLayout(net_mode_layout, 1, 2)
-        
-        left_layout.addWidget(group_env)
-        
-        # =========================================================================
-        # 3. GROUP: TÙY CHỌN CÀO & CHỐNG CHẶN
-        # =========================================================================
-        opt_group = QGroupBox("⚡ 3. Tùy Chọn Cào && Chống Chặn")
-        opt_layout = QGridLayout(opt_group)
-        opt_layout.setContentsMargins(8, 12, 8, 8)
-        opt_layout.setHorizontalSpacing(10)
-        opt_layout.setVerticalSpacing(4)
-        
-        def make_chk(text, var):
-            chk = QCheckBox(text)
-            chk.setChecked(bool(var.get()))
-            def on_state(state):
-                v = (state == 2)
-                if var.get() != v:
-                    var.set(v)
-            chk.stateChanged.connect(on_state)
-            def on_var_change():
-                v = bool(var.get())
-                if chk.isChecked() != v:
-                    chk.blockSignals(True)
-                    chk.setChecked(v)
-                    chk.blockSignals(False)
-            if hasattr(var, 'trace_add'):
-                var.trace_add("write", on_var_change)
-            return chk
-            
-        opt_layout.addWidget(make_chk("Chạy ẩn trình duyệt", self.headless_var), 0, 0)
-        opt_layout.addWidget(make_chk("Tự động kéo xuống cuối", self.scroll_down_var), 0, 1)
-        opt_layout.addWidget(make_chk("Thêm tên chương vào đầu", self.add_title_var), 0, 2)
-        
-        opt_layout.addWidget(make_chk("Ép số chương tuần tự", self.force_sequence_var), 1, 0)
-        opt_layout.addWidget(make_chk("Đóng trình duyệt khi xong", self.close_browser_var), 1, 1)
-        
-        opt_layout.addWidget(make_chk("Chế độ treo máy (Tự vượt 4002 && hoãn cào)", self.unattended_mode_var), 2, 0, 1, 3)
-        
-        sep_sim = QFrame()
-        sep_sim.setFrameShape(QFrame.Shape.VLine)
-        sep_sim.setFrameShadow(QFrame.Shadow.Sunken)
-        sep_sim.setStyleSheet("color: #444444;")
-        opt_layout.addWidget(sep_sim, 0, 3, 3, 1)
-        
-        sim_cont_widget = QWidget()
-        sim_cont_layout = QHBoxLayout(sim_cont_widget)
-        sim_cont_layout.setContentsMargins(0, 0, 0, 0)
-        sim_cont_layout.setSpacing(4)
-        sim_cont_chk = make_chk("Lướt chậm liên tục", self.sim_scroll_var)
-        sim_cont_layout.addWidget(sim_cont_chk)
-        sim_cont_layout.addWidget(QLabel("(Từ:"))
-        spin_time_min = QSpinBox()
-        spin_time_min.setRange(1, 999)
-        spin_time_min.setValue(int(self.sim_scroll_time_min_var.get()))
-        spin_time_min.valueChanged.connect(self.sim_scroll_time_min_var.set)
-        sim_cont_layout.addWidget(spin_time_min)
-        sim_cont_layout.addWidget(QLabel("-"))
-        spin_time_max = QSpinBox()
-        spin_time_max.setRange(1, 999)
-        spin_time_max.setValue(int(self.sim_scroll_time_max_var.get()))
-        spin_time_max.valueChanged.connect(self.sim_scroll_time_max_var.set)
-        sim_cont_layout.addWidget(spin_time_max)
-        sim_cont_layout.addWidget(QLabel("s)"))
-        sim_cont_layout.addStretch()
-        opt_layout.addWidget(sim_cont_widget, 0, 4)
-        
-        sim_rand_widget = QWidget()
-        sim_rand_layout = QHBoxLayout(sim_rand_widget)
-        sim_rand_layout.setContentsMargins(0, 0, 0, 0)
-        sim_rand_layout.setSpacing(4)
-        sim_rand_chk = make_chk("Lướt ngẫu nhiên", self.sim_random_var)
-        sim_rand_layout.addWidget(sim_rand_chk)
-        
-        lbl_on = QLabel("(Bật:")
-        sim_rand_layout.addWidget(lbl_on)
-        spin_on = QSpinBox()
-        spin_on.setRange(0, 999)
-        spin_on.setValue(int(self.sim_scroll_on_var.get()))
-        spin_on.valueChanged.connect(self.sim_scroll_on_var.set)
-        sim_rand_layout.addWidget(spin_on)
-        
-        lbl_off = QLabel("Tắt:")
-        sim_rand_layout.addWidget(lbl_off)
-        spin_off = QSpinBox()
-        spin_off.setRange(0, 999)
-        spin_off.setValue(int(self.sim_scroll_off_var.get()))
-        spin_off.valueChanged.connect(self.sim_scroll_off_var.set)
-        sim_rand_layout.addWidget(spin_off)
-        lbl_close = QLabel(")")
-        sim_rand_layout.addWidget(lbl_close)
-        sim_rand_layout.addStretch()
-        opt_layout.addWidget(sim_rand_widget, 1, 4)
-        
-        def toggle_sim_config(state):
-            is_checked = (state == 2)
-            lbl_on.setVisible(is_checked)
-            spin_on.setVisible(is_checked)
-            lbl_off.setVisible(is_checked)
-            spin_off.setVisible(is_checked)
-            lbl_close.setVisible(is_checked)
-            if is_checked:
-                self.sim_scroll_var.set(False)
-            
-        sim_rand_chk.stateChanged.connect(toggle_sim_config)
-        toggle_sim_config(2 if self.sim_random_var.get() else 0)
-        
-        left_layout.addWidget(opt_group)
-        
-        # =========================================================================
-        # 4. ACTION BAR
-        # =========================================================================
-        btn_layout = QHBoxLayout()
-        btn_layout.setSpacing(8)
-        self.run_btn = QPushButton("🚀 BẮT ĐẦU CÀO")
-        self.run_btn.setObjectName("accent")
-        self.run_btn.setFixedHeight(34)
-        self.run_btn.clicked.connect(self.start_scraping_thread)
-        btn_layout.addWidget(self.run_btn, stretch=2)
-        
-        self.pause_btn = QPushButton("⏸ TẠM DỪNG")
-        self.pause_btn.setEnabled(False)
-        self.pause_btn.setFixedHeight(34)
-        self.pause_btn.clicked.connect(self.toggle_pause)
-        btn_layout.addWidget(self.pause_btn, stretch=1)
-        
-        self.stop_btn = QPushButton("⏹ DỪNG HẲN")
-        self.stop_btn.setEnabled(False)
-        self.stop_btn.setFixedHeight(34)
-        self.stop_btn.setStyleSheet("QPushButton:enabled { background-color: #8b0000; border-color: #b22222; font-weight: bold; }")
-        self.stop_btn.clicked.connect(self.stop_scraping)
-        btn_layout.addWidget(self.stop_btn, stretch=1)
-        
-        self.refresh_btn = QPushButton("🔄 LÀM MỚI BROWSER")
-        self.refresh_btn.setFixedHeight(34)
-        self.refresh_btn.clicked.connect(self.refresh_browser_thread)
-        btn_layout.addWidget(self.refresh_btn, stretch=1)
-        
-        self.btn_toggle_preview = QPushButton("👁️ Ẩn Xem Trước")
-        self.btn_toggle_preview.setFixedHeight(34)
-        self.btn_toggle_preview.setToolTip("Bật / Ẩn khung xem trước (Cố định tỷ lệ 1/4 màn hình)")
-        self.btn_toggle_preview.setStyleSheet("QPushButton { background-color: #2b2b32; color: #4daafc; font-weight: bold; border: 1px solid #3d3d45; } QPushButton:hover { background-color: #383842; border-color: #4daafc; }")
-        self.btn_toggle_preview.clicked.connect(self.toggle_preview)
-        btn_layout.addWidget(self.btn_toggle_preview, stretch=1)
-        left_layout.addLayout(btn_layout)
-        
-        # =========================================================================
-        # 5. LOG CONSOLE (STRETCH = 1)
-        # =========================================================================
-        self.log_widget = QTextEdit()
-        self.log_widget.setReadOnly(True)
-        self.log_area = LogAreaWrapper(self.log_widget)
-        self.warn_area = self.log_area
-        left_layout.addWidget(self.log_widget, stretch=1)
-        
-        self.splitter.addWidget(self.left_panel)
-        
-        # --- RIGHT PANEL (Live Preview - Khóa cố định 1/4) ---
-        self.right_panel = QWidget()
-        right_layout = QVBoxLayout(self.right_panel)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(6)
-        
-        right_header = QHBoxLayout()
-        right_header.setContentsMargins(0, 0, 0, 0)
-        lbl_preview_title = QLabel("👁️ Xem trước (1/4):")
-        lbl_preview_title.setStyleSheet("font-weight: bold; color: #4daafc;")
-        right_header.addWidget(lbl_preview_title)
-        right_header.addStretch()
-        
-        btn_close_preview = QPushButton("✕ Ẩn")
-        btn_close_preview.setToolTip("Ẩn khung xem trước để lấy toàn bộ không gian cho phần điều khiển và log")
-        btn_close_preview.setStyleSheet("QPushButton { background-color: #2a2a2e; color: #aaaaaa; border: 1px solid #3d3d42; padding: 2px 8px; font-size: 8.5pt; border-radius: 3px; } QPushButton:hover { background-color: #c62828; color: white; border-color: #e53935; }")
-        btn_close_preview.clicked.connect(self.toggle_preview)
-        right_header.addWidget(btn_close_preview)
-        right_layout.addLayout(right_header)
-        
-        self.live_widget = QTextEdit()
-        self.live_widget.setReadOnly(True)
-        self.live_area = LogAreaWrapper(self.live_widget)
-        right_layout.addWidget(self.live_widget, stretch=1)
-        
-        self.splitter.addWidget(self.right_panel)
-        self.splitter.setStretchFactor(0, 3)
-        self.splitter.setStretchFactor(1, 1)
-        self.splitter.setCollapsible(0, False)
-        self.splitter.setCollapsible(1, True)
-        
-        # Sync label to variable change
-        self.root_dir.trace_add("write", lambda: self.safe_emit_run_on_main(lambda: self.root_dir_label.setText(self.root_dir.get())))
-        self.custom_browser_path_var.trace_add("write", lambda: self.safe_emit_run_on_main(lambda: self.custom_browser_label.setText(self.custom_browser_path_var.get())))
-        self.refresh_profile_list()
-
-    def toggle_password_visibility(self):
-        """Hiện hoặc ẩn ký tự mật khẩu."""
-        if not hasattr(self, 'pwd_entry') or not hasattr(self, 'btn_toggle_pwd'):
-            return
-        if self.pwd_entry.echoMode() == QLineEdit.EchoMode.Password:
-            self.pwd_entry.setEchoMode(QLineEdit.EchoMode.Normal)
-            self.btn_toggle_pwd.setText("🙈")
-            self.btn_toggle_pwd.setToolTip("Ẩn mật khẩu (dạng chấm •••)")
-        else:
-            self.pwd_entry.setEchoMode(QLineEdit.EchoMode.Password)
-            self.btn_toggle_pwd.setText("👁️")
-            self.btn_toggle_pwd.setToolTip("Hiện mật khẩu")
-
-    def toggle_preview(self):
-        """Bật / Ẩn cửa sổ xem trước (Khóa tỷ lệ 1/4)."""
-        if not hasattr(self, 'right_panel'):
-            return
-        is_visible = self.right_panel.isVisible()
-        if is_visible:
-            self.right_panel.hide()
-            self.btn_toggle_preview.setText("👁️ Xem Trước (1/4)")
-            self.btn_toggle_preview.setStyleSheet("QPushButton { background-color: #1e3a5f; color: #90caf9; font-weight: bold; border: 1px solid #1976d2; } QPushButton:hover { background-color: #2196f3; color: white; }")
-        else:
-            self.right_panel.show()
-            self.btn_toggle_preview.setText("👁️ Ẩn Xem Trước")
-            self.btn_toggle_preview.setStyleSheet("QPushButton { background-color: #2b2b32; color: #4daafc; font-weight: bold; border: 1px solid #3d3d45; } QPushButton:hover { background-color: #383842; border-color: #4daafc; }")
-            self.apply_preview_1_4()
-
-    def apply_preview_1_4(self):
-        """Khóa cố định tỷ lệ khung Xem Trước chiếm đúng 1/4 chiều rộng màn hình."""
-        if hasattr(self, 'splitter') and hasattr(self, 'right_panel') and self.right_panel.isVisible():
-            total_w = self.splitter.width()
-            if total_w > 100:
-                right_w = max(180, total_w // 4)
-                left_w = total_w - right_w
-                self.splitter.setSizes([left_w, right_w])
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.apply_preview_1_4()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        QTimer.singleShot(50, self.apply_preview_1_4)
-
-    def get_close_status(self):
-        """Trả về (can_close, title, message, block_close) cho AudioYT Launcher khi hỏi đóng tab."""
-        is_busy = bool(
-            getattr(self, 'is_running', False)
-            or getattr(self, 'is_crawling', False)
-            or getattr(self, 'is_running_batch', False)
-        )
-        if is_busy:
-            return (
-                False,
-                "Xác nhận đóng Cào Truyện STV",
-                "⚠️ Tool Cào Truyện STV đang trong tiến trình cào dữ liệu!\n\nNếu đóng tab lúc này, quá trình cào đang dở sẽ bị dừng.\n\nBạn có chắc chắn muốn DỪNG và ĐÓNG TAB không?",
-                False,
-            )
-        return (True, "", "", False)
-
-    def closeEvent(self, event: QCloseEvent):
-        # Đánh dấu dừng cào ngay lập tức để luồng ngầm dừng vòng lặp và không truy cập UI
-        self.is_stopped = True
-        if hasattr(self, 'pause_event'):
-            self.pause_event.set()
-        if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
-            try:
-                self._auto_resume_timer.cancel()
-            except Exception:
-                pass
-            self._auto_resume_timer = None
-        self._stop_smart_poll = True
-
-        keep_browser = False
-        if self.driver:
-            try:
-                _ = self.driver.current_url  # kiểm tra driver còn sống
-                msg = QMessageBox(self)
-                msg.setWindowTitle("Đóng ứng dụng")
-                msg.setText(
-                    "Trình duyệt đang mở. Bạn muốn:\n\n"
-                    "• Giữ trình duyệt — để lần sau dùng lại (giữ đăng nhập/cookie)\n"
-                    "• Đóng trình duyệt — tắt hoàn toàn"
-                )
-                msg.setIcon(QMessageBox.Icon.Question)
-                keep_btn = msg.addButton("🔒 Giữ trình duyệt", QMessageBox.ButtonRole.AcceptRole)
-                close_btn = msg.addButton("❌ Đóng trình duyệt", QMessageBox.ButtonRole.RejectRole)
-                msg.setDefaultButton(keep_btn)
-                msg.exec()
-                keep_browser = (msg.clickedButton() == keep_btn)
-            except:
-                pass  # driver đã chết, không cần hỏi
-        self.on_closing(keep_browser=keep_browser)
-        event.accept()
-
-    # Wrap .get() for entry fields so logic works unmodified
-    class EntryWrapper:
-        def __init__(self, qlineedit): self.q = qlineedit
-        def get(self): return self.q.text()
-    
-    @property
-    def url_entry_wrap(self): return self.EntryWrapper(self.url_entry)
-    @property
-    def start_chap_entry_wrap(self): return self.EntryWrapper(self.start_chap_entry)
-    @property
-    def end_chap_entry_wrap(self): return self.EntryWrapper(self.end_chap_entry)
-
-    def update_live_preview(self, title, content):
-        try:
-            self.signal_live.emit(title, content)
-        except RuntimeError:
-            pass
-
-    def _do_live(self, title, content):
-        self.live_area.delete(None, None)
-        preview_text = f"➤ {title}\n" + "="*40 + f"\n\n{content}"
-        self.live_area.insert(None, preview_text)
-        # Cuộn lên đầu thay vì xuống cuối
-        scrollbar = self.live_area.q.verticalScrollBar()
-        scrollbar.setValue(0)
-
-    def warn_log(self, message):
-        try:
-            self.signal_warn.emit(message)
-        except RuntimeError:
-            pass
-
-    def _do_warn(self, message):
-        self.warn_area.insert(None, message + "\n")
-        self.warn_area.see(None)
-        if os.environ.get("AUDIOYT_HOSTED") == "1":
-            print(message, flush=True)
-
-    def log(self, message):
-        try:
-            self.signal_log.emit(message)
-        except RuntimeError:
-            pass
-
-    def _do_log(self, message):
-        self.log_area.insert(None, message + "\n")
-        self.log_area.see(None)
-        if os.environ.get("AUDIOYT_HOSTED") == "1":
-            skip_chapter_keywords = (
-                "Đang đọc từ từ",
-                "Bỏ qua giả lập đọc",
-                "Lưu Xong [Chương",
-                "Lưu Xong [Chapter",
-                "Tự động chuyển tiếp sang cào Chương",
-                "Điều hướng vào Chương",
-            )
-            if not any(k in message for k in skip_chapter_keywords):
-                print(message, flush=True)
-        
-    def _do_run_on_main(self, func):
-        try:
-            func()
-        except Exception as e:
-            print(f"Error in _do_run_on_main: {e}")
-
-    def safe_emit_run_on_main(self, *args):
-        try:
-            self.signal_run_on_main.emit(*args)
-        except RuntimeError:
-            pass
-
-    def choose_root_directory(self):
-        folder_selected = QFileDialog.getExistingDirectory(self, "Chọn thư mục tổng (Root)")
-        if folder_selected:
-            self.root_dir.set(folder_selected)
-            self.save_settings()
-
-    def on_start_chap_changed(self, text):
-        val = text.strip()
-        if hasattr(self, 'lbl_detect_hint'):
-            if val:
-                self.lbl_detect_hint.setText(f"✏️ Đang cấu hình bắt đầu cào từ Chương {val}.")
-                self.lbl_detect_hint.setStyleSheet("color: #00BCD4; font-size: 11px; font-weight: bold; padding: 2px;")
-                self.lbl_detect_hint.show()
-            else:
-                self.lbl_detect_hint.setText("⚠️ Vui lòng nhập số chương bạn muốn bắt đầu cào vào ô 'Từ chương số' bên dưới!")
-                self.lbl_detect_hint.setStyleSheet("color: #FF9800; font-size: 11px; font-weight: bold; padding: 2px;")
-                self.lbl_detect_hint.show()
-        if hasattr(self, 'start_chap_entry') and val:
-            self.start_chap_entry.setStyleSheet("")
-
-    def on_click_refill_missing_button(self):
-        """Xử lý sự kiện bấm nút '🩹 Cào Bù Chương Thiếu'."""
-        directory = self.save_dir.get().strip() if hasattr(self, 'save_dir') else ""
-        if not directory or not os.path.exists(directory):
-            root = self.root_dir.get() if os.path.exists(self.root_dir.get()) else ""
-            folder_selected = QFileDialog.getExistingDirectory(self, "Chọn thư mục truyện cần quét và cào bù chương thiếu", root)
-            if not folder_selected:
-                return
-            directory = folder_selected
-            self.save_dir.set(directory)
-            folder_name = os.path.basename(folder_selected)
-            match = re.match(r'^(Hoàn Thành|Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', folder_name)
-            if match:
-                self.novel_status_var.set(match.group(1))
-                self.combo_status.setCurrentText(match.group(1))
-                self.novel_name_var.set(match.group(2))
-                self.novel_name_entry.setText(match.group(2))
-            else:
-                self.novel_name_var.set(folder_name)
-                self.novel_name_entry.setText(folder_name)
-
-        out_format = self.format_var.get() if hasattr(self, 'format_var') else "Cũ"
-        missing = self.scan_novel_missing_and_marked_chapters(directory, out_format)
-        if not missing:
-            QMessageBox.information(
-                self,
-                "Không Có Chương Thiếu",
-                f"🎉 Tuyệt vời!\n\nThư mục truyện:\n'{os.path.basename(directory)}'\n\n"
-                "Đã kiểm tra toàn bộ các file: Đầy đủ 100% chương tuần tự và không có chương nào bị đánh dấu lỗi hoặc rỗng!"
-            )
-            return
-
-        action, selected_missing = self.show_missing_chapters_dialog(missing, directory)
-        if action == "refill" and selected_missing:
-            self.start_refill_missing_chapters(selected_missing, directory)
-
-    def prompt_confirm_old_novel_chapter(self, max_scraped, latest_title, meta, directory=None):
-        """
-        Hỏi người dùng xác nhận link truyện và số chương khi phát hiện thư mục truyện cũ chưa có lich_su_cao.json.
-        Hiển thị hộp thoại cho phép đối soát/sửa lại link truyện và số chương cào tiếp.
-        """
-        auto_start = max_scraped + 1
-        part_info = f" (Phần {meta.get('latest_part')})" if meta.get('has_parts') and meta.get('latest_part') else ""
-        folder_name = os.path.basename(directory) if directory else (self.novel_name_var.get() if hasattr(self, 'novel_name_var') else "Truyện cũ")
-        
-        # Lấy link hiện có trên giao diện
-        current_url = self.url_entry.text().strip() if hasattr(self, 'url_entry') else ""
-        
-        dlg = QDialog(self)
-        dlg.setWindowTitle("🔍 Nhận định & Xác nhận Link Truyện Cũ")
-        dlg.resize(640, 360)
-        
-        layout = QVBoxLayout(dlg)
-        layout.setSpacing(10)
-        
-        lbl_header = QLabel(
-            "<b>⚠️ PHÁT HIỆN THƯ MỤC TRUYỆN CŨ (CHƯA CÓ FILE DỮ LIỆU JSON)</b><br>"
-            "<span style='color: #bbb;'>Hệ thống đã quét các file .txt cũ. Để tránh cào nhầm vào truyện khác, "
-            "vui lòng kiểm tra kỹ Link truyện và Số chương cào tiếp:</span>"
-        )
-        lbl_header.setWordWrap(True)
-        layout.addWidget(lbl_header)
-        
-        grp_info = QGroupBox("Kết quả nhận diện từ file .txt cũ:")
-        grp_layout = QVBoxLayout(grp_info)
-        
-        lbl_folder = QLabel(f"📁 <b>Thư mục:</b> {folder_name}")
-        lbl_chap = QLabel(f"📖 <b>Đã cào đến:</b> Chương {max_scraped}{part_info} — <i>{latest_title or 'Chưa rõ tiêu đề'}</i>")
-        lbl_next = QLabel(f"🚀 <b>Dự kiến cào tiếp từ:</b> <span style='color: #4CAF50; font-weight: bold;'>Chương {auto_start}</span>")
-        
-        grp_layout.addWidget(lbl_folder)
-        grp_layout.addWidget(lbl_chap)
-        grp_layout.addWidget(lbl_next)
-        layout.addWidget(grp_info)
-        
-        lbl_url_title = QLabel("🔗 <b>Link truyện SangTacViet (URL) cào tiếp:</b>")
-        layout.addWidget(lbl_url_title)
-        
-        txt_url = QLineEdit(dlg)
-        txt_url.setPlaceholderText("Dán link truyện SangTacViet tại đây (ví dụ: https://sangtacviet.pro/truyen/...)")
-        txt_url.setText(current_url)
-        txt_url.setStyleSheet("padding: 6px; font-size: 12px; border: 1px solid #555; border-radius: 4px;")
-        layout.addWidget(txt_url)
-        
-        lbl_url_note = QLabel(
-            "<span style='color: #FF9800; font-size: 11px;'>* Chú ý: Nếu ô trên đang là link của truyện khác hoặc đang trống, hãy dán lại link truyện đúng vào đây.</span>"
-        )
-        lbl_url_note.setWordWrap(True)
-        layout.addWidget(lbl_url_note)
-        
-        btn_layout = QHBoxLayout()
-        btn_cancel = QPushButton("✏️ Không đúng (Để tôi tự nhập lại)")
-        btn_confirm = QPushButton(f"✅ Đúng Link && Bắt đầu từ Chương {auto_start}")
-        btn_confirm.setObjectName("accent")
-        btn_confirm.setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; padding: 8px 16px; border-radius: 4px;")
-        
-        btn_layout.addWidget(btn_cancel)
-        btn_layout.addWidget(btn_confirm)
-        layout.addLayout(btn_layout)
-        
-        confirmed = [False]
-        final_url = [""]
-        
-        def on_confirm():
-            u = txt_url.text().strip()
-            if not u:
-                QMessageBox.warning(dlg, "Thiếu Link truyện", "Vui lòng dán Link truyện SangTacViet vào ô trên trước khi xác nhận!")
-                txt_url.setFocus()
-                return
-            confirmed[0] = True
-            final_url[0] = u
-            dlg.accept()
-            
-        def on_cancel():
-            confirmed[0] = False
-            dlg.reject()
-            
-        btn_confirm.clicked.connect(on_confirm)
-        btn_cancel.clicked.connect(on_cancel)
-        
-        dlg.exec()
-        
-        if confirmed[0]:
-            confirmed_link = final_url[0]
-            if hasattr(self, 'url_entry'):
-                self.url_entry.setText(confirmed_link)
-            if hasattr(self, 'start_chap_entry'):
-                self.start_chap_entry.setText(str(auto_start))
-                self.start_chap_entry.setStyleSheet("")
-                
-            hint_text = f"✅ Đã xác nhận: Link chuẩn & Cào tiếp từ Chương {auto_start} (Đã cào {max_scraped} chương cũ)."
-            if hasattr(self, 'lbl_detect_hint'):
-                self.lbl_detect_hint.setText(hint_text)
-                self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;")
-                self.lbl_detect_hint.show()
-            self.log(f"[*] {hint_text}")
-            self.log(f"[*] Link truyện đã xác nhận: {confirmed_link}")
-            
-            # Tự động tạo và lưu lich_su_cao.json để biến truyện cũ thành dạng mới
-            if directory and os.path.exists(directory):
-                self.save_crawl_history(
-                    directory=directory,
-                    current_chap=max_scraped,
-                    chap_info={'part': meta.get('latest_part', 1), 'chap_in_part': max_scraped, 'type': 'main'},
-                    title_text=latest_title,
-                    filename=meta.get('latest_file', '')
-                )
-                self.log("💾 Đã khởi tạo 'lich_su_cao.json' chuẩn hóa cho thư mục này (lần sau sẽ tự động nhận diện 100%)!")
-            return True
-        else:
-            hint_text = "⚠️ Vui lòng kiểm tra lại Link truyện và nhập số chương bạn muốn bắt đầu cào vào ô 'Từ chương số'!"
-            if hasattr(self, 'lbl_detect_hint'):
-                self.lbl_detect_hint.setText(hint_text)
-                self.lbl_detect_hint.setStyleSheet("color: #FF9800; font-size: 11px; font-weight: bold; padding: 2px;")
-                self.lbl_detect_hint.show()
-            if hasattr(self, 'start_chap_entry'):
-                self.start_chap_entry.setStyleSheet("border: 2px solid #FF9800; font-weight: bold; background-color: #332b1a;")
-                self.start_chap_entry.setFocus()
-                self.start_chap_entry.selectAll()
-            self.log(f"⚠️ {hint_text}")
-            return False
-
-    def save_crawl_history(self, directory, current_chap, chap_info, title_text, filename, content="", chapter_url=None, cid=None, status=None):
-        try:
-            if not directory or not os.path.exists(directory):
-                return
-            hist_file = os.path.join(directory, "lich_su_cao.json")
-            data = {}
-            if os.path.exists(hist_file):
-                try:
-                    with open(hist_file, 'r', encoding='utf-8') as f:
-                        data = json.load(f)
-                except Exception:
-                    data = {}
-
-            global_num = current_chap if isinstance(current_chap, int) else (chap_info.get('chap_num', 0) if isinstance(chap_info, dict) else 0)
-
-            data["novel_name"] = self.novel_name_var.get().strip() if hasattr(self, 'novel_name_var') else ""
-            if hasattr(self, 'url_entry') and self.url_entry.text().strip():
-                data["novel_url"] = self.url_entry.text().strip()
-            data["last_global_chap"] = global_num
-            data["last_title"] = title_text
-            data["last_file"] = filename
-            if content:
-                data["last_preview"] = content[:500].strip()
-
-            if chap_info and isinstance(chap_info, dict):
-                data["last_part"] = chap_info.get("part", 1)
-                data["last_chap_in_part"] = chap_info.get("chap_in_part", 0)
-                data["last_type"] = chap_info.get("type", "main")
-
-            # Lưu link chương và cid phục vụ cào tiếp tức thì
-            cur_u = chapter_url or (getattr(self, 'driver', None) and getattr(self.driver, 'current_url', '')) or ""
-            if cur_u and ('/truyen/' in cur_u or '/ttruyen/' in cur_u):
-                data["last_chapter_url"] = cur_u
-            
-            cur_cid = cid or (chap_info.get('cid') if isinstance(chap_info, dict) else None)
-            if not cur_cid and cur_u:
-                m_c = re.search(r'/(?:ttruyen|truyen)/[^/]+/[^/]+/[^/]+/(\d+)/?', cur_u)
-                if m_c: cur_cid = m_c.group(1)
-            if cur_cid:
-                data["last_cid"] = str(cur_cid)
-
-            if status:
-                data["status"] = status
-            elif hasattr(self, 'novel_status_var') and self.novel_status_var.get():
-                data["status"] = self.novel_status_var.get()
-
-            data["total_scraped"] = max(data.get("total_scraped", 0), global_num)
-            data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-
-            with open(hist_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
-
-    def check_and_apply_completion_rename(self, driver, directory, last_title="", is_crawling_next=None):
-        """
-        Đối soát trạng thái online và tự động đổi tên thư mục sang 'Hoàn Thành - ...' khi cào xong hoặc hết truyện.
-        CHỈ KÍCH HOẠT KHI 'CÀO TIẾP' (Resume), cào từ đầu thì bỏ qua.
-        Trả về: directory mới sau khi đổi tên (hoặc directory cũ nếu không đổi).
-        """
-        if is_crawling_next is None:
-            is_crawling_next = getattr(self, 'is_crawling_next', False)
-
-        # Chỉ có 'Cào tiếp' mới kích hoạt đối soát và tự động đổi tên thư mục hoàn thành; 'Cào từ đầu' thì thôi
-        if not is_crawling_next:
-            self.log("ℹ️ Chế độ 'Cào từ đầu' -> Bỏ qua đối soát đổi tên thư mục và banner hoàn thành.")
-            return directory
-
-        if not directory or not os.path.exists(directory):
-            return directory
-            
-        try:
-            self.log("🔍 [Đối soát hoàn thành]: Đang kiểm tra trạng thái bộ truyện trên trang SangTacViet...")
-            cur_status_info = get_stv_meta_and_tab_status(driver)
-            ui_status = cur_status_info.get('tab', '').strip()
-            meta_status = cur_status_info.get('meta', '').strip()
-            
-            # ƯU TIÊN SỐ 1: Lấy trực tiếp từ GIAO DIỆN web (UI / DOM) thay vì thẻ meta
-            online_status = ui_status if ui_status else meta_status
-            if ui_status:
-                self.log(f"   🌐 Trạng thái từ GIAO DIỆN web (UI): [{ui_status}]")
-            elif meta_status:
-                self.log(f"   ℹ️ Giao diện chưa có, sử dụng thẻ Meta: [{meta_status}]")
-            
-            # Kiểm tra thêm từ khóa kết truyện trong tiêu đề chương cuối
-            last_t = str(last_title or '')
-            has_end_keyword = bool(re.search(r'đại kết cục|toàn văn xong|toàn bổn xong|chương cuối|phiên ngoại xong|chung chương|kết thúc|trọn bộ|hoàn thành', last_t, re.IGNORECASE))
-            
-            is_completed = (online_status == "Hoàn Thành") or (has_end_keyword and online_status != "Tạm Ngưng")
-            
-            if is_completed:
-                self.log(f"   ✅ Xác nhận trạng thái online: [Hoàn Thành]{' (Tiêu đề có từ khóa kết thúc)' if has_end_keyword else ''}!")
-                cur_folder_name = os.path.basename(directory)
-                parent_dir = os.path.dirname(directory)
-                
-                m_prefix = re.match(r'^(Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', cur_folder_name)
-                if m_prefix:
-                    pure_name = m_prefix.group(2)
-                    new_folder_name = f"Hoàn Thành - {pure_name}"
-                elif not cur_folder_name.startswith("Hoàn Thành - "):
-                    pure_name = cur_folder_name
-                    new_folder_name = f"Hoàn Thành - {pure_name}"
-                else:
-                    new_folder_name = None
-                
-                if new_folder_name and new_folder_name != cur_folder_name:
-                    new_dir_path = os.path.join(parent_dir, new_folder_name)
-                    if os.path.exists(new_dir_path):
-                        self.log(f"   ⚠️ Thư mục '{new_folder_name}' đã tồn tại sẵn, chuyển hướng sang thư mục này.")
-                        directory = new_dir_path
-                        self.save_dir.set(new_dir_path)
-                    else:
-                        try:
-                            os.rename(directory, new_dir_path)
-                            self.log("\n╔═════════════════════════════════════════════════════════════════════════════════════════╗")
-                            self.log(f"║ 🎉 CHÚC MỪNG: BỘ TRUYỆN ĐÃ HOÀN THÀNH ONLINE!                                           ║")
-                            self.log(f"║ 🏁 ĐÃ CÀO TRỌN VẸN ĐẾN HẾT CHƯƠNG CUỐI CÙNG CỦA TÁC GIẢ!                                ║")
-                            self.log(f"║ 📁 TỰ ĐỘNG ĐỔI TÊN THƯ MỤC:                                                             ║")
-                            self.log(f"║    '{cur_folder_name}' -> '{new_folder_name}'")
-                            self.log("╚═════════════════════════════════════════════════════════════════════════════════════════╝\n")
-                            directory = new_dir_path
-                            self.save_dir.set(new_dir_path)
-                        except Exception as e_ren:
-                            self.log(f"   ⚠️ Không thể đổi tên thư mục: {e_ren}")
-                
-                self.safe_emit_run_on_main(lambda: self.combo_status.setCurrentText("Hoàn Thành"))
-                if hasattr(self, 'novel_status_var'):
-                    self.novel_status_var.set("Hoàn Thành")
-            else:
-                st_display = online_status if online_status else "Đang Ra"
-                self.log(f"   📌 Truyện hiện tại trên web: [{st_display}] (Tác giả đang ra tiếp hoặc chưa đánh dấu kết thúc).")
-            
-            # Cập nhật lich_su_cao.json
-            hist_f = os.path.join(directory, "lich_su_cao.json")
-            if os.path.exists(hist_f):
-                try:
-                    with open(hist_f, 'r', encoding='utf-8') as hf:
-                        h_data = json.load(hf)
-                    h_data["status"] = "Hoàn Thành" if is_completed else (online_status or "Đang Ra")
-                    h_data["is_completed"] = bool(is_completed)
-                    if is_completed:
-                        h_data["completed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                    with open(hist_f, 'w', encoding='utf-8') as hf:
-                        json.dump(h_data, hf, ensure_ascii=False, indent=2)
-                except Exception:
-                    pass
-        except Exception as e_stat:
-            self.log(f"   ⚠️ Lỗi khi đối soát trạng thái hoàn thành: {e_stat}")
-            
-        return directory
-
-    def get_novel_history(self, directory, out_format=None):
-        if not directory:
-            return 0, "", "", {}
-        directory = os.path.normpath(str(directory).strip())
-        if not os.path.exists(directory):
-            return 0, "", "", {}
-
-        hist_file = os.path.join(directory, "lich_su_cao.json")
-        hist_data = None
-        if os.path.exists(hist_file):
-            try:
-                with open(hist_file, 'r', encoding='utf-8') as f:
-                    hist_data = json.load(f)
-            except Exception:
-                pass
-
-        # 1. Kiểm tra Truyen_Gop.txt (Format Mới)
-        merged_file = os.path.join(directory, "Truyen_Gop.txt")
-        if os.path.exists(merged_file):
-            try:
-                with open(merged_file, 'r', encoding='utf-8', errors='ignore') as mf:
-                    m_content = mf.read()
-                    matches = list(re.finditer(r'(?:#ch:\s*)?(?:Chương|Chapter)\s*(\d+)', m_content, re.IGNORECASE))
-                    if matches:
-                        last_match = max(matches, key=lambda m: int(m.group(1)))
-                        max_scraped = int(last_match.group(1))
-                        start_pos = last_match.start()
-                        text_after = m_content[start_pos + len(last_match.group(0)):]
-                        next_match = re.search(r'(?:#ch:\s*)?(?:Chương|Chapter)\s*\d+', text_after, re.IGNORECASE)
-                        if next_match:
-                            end_pos = start_pos + len(last_match.group(0)) + next_match.start()
-                            latest_content = m_content[start_pos:end_pos]
-                        else:
-                            latest_content = m_content[start_pos:]
-                        return max_scraped, f"Chương {max_scraped}", latest_content.strip()[:1000], {
-                            'format': 'gop', 
-                            'has_parts': False,
-                            'history_json': hist_data,
-                            'is_old_unstructured': (hist_data is None and max_scraped > 0)
-                        }
-            except Exception:
-                pass
-
-        # 2. Quét các file .txt (Format Cũ: chia 10 chương/file)
-        try:
-            all_txt = [f for f in os.listdir(directory) if f.endswith('.txt') and not f.startswith('.') and f != 'Truyen_Gop.txt']
-        except Exception:
-            all_txt = []
-        if not all_txt:
-            if hist_data:
-                return hist_data.get('last_global_chap', 0), hist_data.get('last_title', ''), hist_data.get('last_preview', ''), hist_data
-            return 0, "", "", {}
-
-        has_parts = any(re.match(r'^P\d+\-', f) or re.search(r'-p\d+\.txt$', f, re.IGNORECASE) for f in all_txt)
-        total_chapters = 0
-        max_chap_num = 0
-        latest_file_path = None
-        latest_file_time = 0
-        parts_max = {}
-        special_count = 0
-        max_part_found = 1
-
-        for f in all_txt:
-            fpath = os.path.join(directory, f)
-            mtime = os.path.getmtime(fpath)
-            
-            try:
-                with open(fpath, 'r', encoding='utf-8', errors='ignore') as fl:
-                    content = fl.read()
-                raw_chunks = [c.strip() for c in content.split('-' * 50) if c.strip()]
-                notice_tags = [
-                    "[ĐÁNH DẤU CHƯƠNG: THÔNG BÁO",
-                    "[CHƯƠNG PHỤ KHÔNG SỐ]",
-                    "[ĐÁNH DẤU CHƯƠNG: CHƯƠNG PHỤ",
-                    "[THÔNG BÁO / CHƯƠNG PHỤ KHÔNG SỐ]"
-                ]
-                main_chunks = [c for c in raw_chunks if not any(tag in c for tag in notice_tags)]
-                sub_notice_count = len(raw_chunks) - len(main_chunks)
-                num_chunks = len(main_chunks) if main_chunks else (0 if sub_notice_count > 0 else (1 if content.strip() else 0))
-            except Exception:
-                num_chunks = 0
-                sub_notice_count = 0
-
-            bname = f.lower()
-
-            m_p_legacy = re.match(r'^P(\d+)\-', f)
-            m_p_new = re.search(r'-p(\d+)\.txt$', f, re.IGNORECASE)
-            p_num = int(m_p_legacy.group(1)) if m_p_legacy else (int(m_p_new.group(1)) if m_p_new else 1)
-            if p_num > max_part_found:
-                max_part_found = p_num
-
-            if 'phu' in bname or 'ch0-ch0' in bname:
-                special_count += num_chunks + sub_notice_count
-            else:
-                total_chapters += num_chunks
-                m_ch = re.search(r'ch\d+-ch(\d+)(?:-p\d+)?\.txt$', f, re.IGNORECASE)
-                if m_ch:
-                    ch_num = int(m_ch.group(1))
-                    parts_max[p_num] = max(parts_max.get(p_num, 0), ch_num)
-                    if not has_parts:
-                        max_chap_num = max(max_chap_num, ch_num)
-
-            if mtime > latest_file_time:
-                latest_file_time = mtime
-                latest_file_path = fpath
-
-        if not has_parts:
-            final_total = max_chap_num if max_chap_num > 0 else total_chapters
-        else:
-            part_sum = sum(parts_max.values())
-            final_total = max(part_sum, total_chapters)
-
-        # Tự động sửa lỗi nếu lich_su_cao.json bị độn số do đếm nhầm chunk thông báo
-        if hist_data:
-            lf = hist_data.get('last_file', '')
-            if lf:
-                m_lf = re.search(r'ch\d+-ch(\d+)(?:-p\d+)?\.txt$', lf, re.IGNORECASE)
-                if m_lf and not has_parts:
-                    lf_max = int(m_lf.group(1))
-                    if hist_data.get('last_global_chap', 0) > lf_max:
-                        hist_data['last_global_chap'] = lf_max
-
-        if hist_data and hist_data.get('last_global_chap', 0) >= final_total:
-            final_total = hist_data['last_global_chap']
-            if hist_data.get('last_file') and os.path.exists(os.path.join(directory, hist_data['last_file'])):
-                latest_file_path = os.path.join(directory, hist_data['last_file'])
-
-        latest_title = ""
-        latest_content = ""
-        if latest_file_path and os.path.exists(latest_file_path):
-            try:
-                with open(latest_file_path, 'r', encoding='utf-8', errors='ignore') as fl:
-                    content = fl.read()
-                chunks = [c.strip() for c in content.split('-' * 50) if c.strip()]
-                if chunks:
-                    latest_chunk = chunks[-1]
-                    m_title = re.search(r'^Tiêu đề:\s*(.+)$', latest_chunk, re.MULTILINE)
-                    if m_title:
-                        latest_title = m_title.group(1).strip()
-                    else:
-                        cand_lines = [l.strip() for l in latest_chunk.splitlines() if l.strip() and not l.strip().startswith(('=', '-', '['))]
-                        latest_title = cand_lines[0] if cand_lines else f"Chương {final_total}"
-                    latest_content = latest_chunk
-            except Exception:
-                pass
-
-        if not latest_title and hist_data:
-            latest_title = hist_data.get('last_title', f"Chương {final_total}")
-        if not latest_content and hist_data:
-            latest_content = hist_data.get('last_preview', '')
-
-        is_old_unstructured = (hist_data is None and final_total > 0)
-
-        # Chỉ tự động cập nhật nếu ĐÃ CÓ sẵn file lịch sử json và có thay đổi
-        if hist_data and final_total > 0 and hist_data.get("last_global_chap") != final_total:
-            try:
-                hist_data["last_global_chap"] = final_total
-                hist_data["last_title"] = latest_title
-                hist_data["last_file"] = os.path.basename(latest_file_path) if latest_file_path else ""
-                hist_data["total_scraped"] = final_total
-                hist_data["has_parts"] = has_parts
-                hist_data["latest_part"] = max_part_found if has_parts else 1
-                hist_data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                with open(hist_file, 'w', encoding='utf-8') as f:
-                    json.dump(hist_data, f, ensure_ascii=False, indent=2)
-            except Exception:
-                pass
-
-        has_ch0_crawled = any('ch0-ch0' in f.lower() for f in all_txt)
-        meta = {
-            'has_parts': has_parts,
-            'latest_part': max_part_found if has_parts else 1,
-            'latest_file': os.path.basename(latest_file_path) if latest_file_path else '',
-            'history_json': hist_data,
-            'is_old_unstructured': is_old_unstructured,
-            'has_ch0_crawled': has_ch0_crawled
-        }
-        return final_total, latest_title, latest_content, meta
-
-    def choose_old_novel(self):
-        root = self.root_dir.get() if os.path.exists(self.root_dir.get()) else ""
-        folder_selected = QFileDialog.getExistingDirectory(self, "Chọn thư mục truyện đã cào để tiếp tục", root)
-        if folder_selected:
-            folder_name = os.path.basename(folder_selected)
-            parent_dir = os.path.dirname(folder_selected)
-            
-            match = re.match(r'^(Hoàn Thành|Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', folder_name)
-            if match:
-                status = match.group(1)
-                name = match.group(2)
-                self.novel_status_var.set(status)
-                self.combo_status.setCurrentText(status)
-                self.novel_name_var.set(name)
-                self.novel_name_entry.setText(name)
-                self.save_dir.set(folder_selected)
-                if parent_dir != self.root_dir.get():
-                    self.root_dir.set(parent_dir)
-                    self.save_settings()
-            else:
-                self.log(f"[*] Tên thư mục không chứa trạng thái, sẽ tự điền tên: {folder_name}")
-                self.novel_name_var.set(folder_name)
-                self.novel_name_entry.setText(folder_name)
-                self.save_dir.set(folder_selected)
-                if parent_dir != self.root_dir.get():
-                    self.root_dir.set(parent_dir)
-                    self.save_settings()
-                    
-            # Quét tìm chương lớn nhất đã cào (hỗ trợ cả cách chia cũ tuần tự và cách chia mới theo phần)
-            out_format = self.format_var.get()
-            max_existing_chap, latest_chap_title, latest_chap_content, meta = self.get_novel_history(folder_selected, out_format)
-            
-            # Khôi phục URL và trạng thái chuẩn từ lịch sử JSON
-            if meta.get("history_json") and isinstance(meta["history_json"], dict):
-                saved_url = meta["history_json"].get("novel_url", "")
-                if saved_url:
-                    self.url_entry.setText(saved_url)
-                    self.log(f"[*] Đã tự động nạp link truyện chuẩn từ lịch sử JSON: {saved_url}")
-                saved_status = meta["history_json"].get("status", "")
-                if saved_status:
-                    self.novel_status_var.set(saved_status)
-                    self.combo_status.setCurrentText(saved_status)
-                self.last_chapter_url_from_history = meta["history_json"].get("last_chapter_url", "")
-                self.last_cid_from_history = meta["history_json"].get("last_cid", "")
-
-            # Khôi phục URL từ thong_tin_truyen.json nếu chưa có
-            if not self.url_entry.text().strip():
-                thong_tin_file = os.path.join(folder_selected, "thong_tin_truyen.json")
-                if os.path.exists(thong_tin_file):
-                    try:
-                        with open(thong_tin_file, 'r', encoding='utf-8') as f_tt:
-                            tt_data = json.load(f_tt)
-                            tt_url = tt_data.get("link_nguon", "")
-                            if tt_url:
-                                self.url_entry.setText(tt_url)
-                                self.log(f"[*] Đã tự động nạp link truyện từ thong_tin_truyen.json: {tt_url}")
-                    except Exception:
-                        pass
-
-            # Tự động quét và phát hiện các chương bị thiếu / đánh dấu lỗi
-            missing_chaps = self.scan_novel_missing_and_marked_chapters(folder_selected, out_format)
-            if missing_chaps:
-                self.log(f"\n⚠️ [Phát hiện chương thiếu/lỗi]: Tìm thấy {len(missing_chaps)} chương bị đánh dấu lỗi hoặc thiếu trong thư mục!")
-                action_choice, selected_chaps = self.show_missing_chapters_dialog(missing_chaps, folder_selected)
-                if action_choice == "refill":
-                    if selected_chaps:
-                        self.start_refill_missing_chapters(selected_chaps, folder_selected)
-                        return
-                elif action_choice == "cancel":
-                    self.log("[*] Người dùng đã hủy thao tác sau khi kiểm tra chương thiếu.")
-                    return
-
-            if max_existing_chap > 0 or latest_chap_content or meta.get('has_ch0_crawled'):
-                next_chap = max_existing_chap + 1
-                part_info = f" (Phần {meta.get('latest_part')})" if meta.get('has_parts') and meta.get('latest_part') else ""
-                done_desc = f"chương {max_existing_chap}" if max_existing_chap > 0 else "Chương 0"
-                self.log(f"[*] Phát hiện đã cào đến {done_desc}{part_info}: {latest_chap_title}.")
-                if latest_chap_content:
-                    self.update_live_preview(f"[Đã cào] {latest_chap_title}", latest_chap_content.strip())
-                self.lbl_info.setText(f"Đã Cào: {max_existing_chap if max_existing_chap > 0 else (1 if meta.get('has_ch0_crawled') else 0)} | Online: ?")
-
-                if meta.get("is_old_unstructured"):
-                    self.is_resume_mode = True
-                    self.is_crawling_next = True
-                    self.prompt_confirm_old_novel_chapter(max_existing_chap, latest_chap_title, meta, directory=folder_selected)
-                else:
-                    self.is_resume_mode = True
-                    self.is_crawling_next = True
-                    self.start_chap_entry.setText(str(next_chap))
-                    self.start_chap_entry.setStyleSheet("")
-                    self.lbl_detect_hint.setText(f"📌 Nhận diện từ lịch sử: Đã cào đến {done_desc}. Tiếp tục cào từ Chương {next_chap}.")
-                    self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;")
-                    self.lbl_detect_hint.show()
-            else:
-                self.is_resume_mode = False
-                self.is_crawling_next = False
-                self.log(f"[*] Chưa quét được dữ liệu chương cũ trong thư mục này.")
-                self.lbl_detect_hint.hide()
-
-    def show_missing_chapters_dialog(self, missing_items, directory):
-        """
-        Hiển thị hộp thoại danh sách các chương bị thiếu, lỗi tải hoặc đánh dấu rỗng.
-        Cho phép người dùng chọn các chương cần cào bù và quyết định cào bù ngay hay cào tiếp.
-        Trả về: (action, selected_items) trong đó action có thể là 'refill', 'skip', hoặc 'cancel'.
-        """
-        if not missing_items:
-            return "skip", []
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle("🩹 Phát Hiện & Cào Bù Chương Thiếu / Đánh Dấu Lỗi")
-        dlg.resize(820, 520)
-
-        layout = QVBoxLayout(dlg)
-        layout.setSpacing(10)
-
-        folder_name = os.path.basename(directory)
-        marked_count = sum(1 for x in missing_items if x.get('type') == 'marked')
-        gap_count = sum(1 for x in missing_items if x.get('type') == 'gap')
-
-        lbl_header = QLabel(
-            f"<b>📁 Thư mục truyện:</b> <span style='color: #4CAF50;'>{folder_name}</span><br>"
-            f"<b>⚠️ Phát hiện:</b> <span style='color: #FF9800; font-weight: bold;'>{len(missing_items)} chương</span> cần cào bù "
-            f"(Gồm <b>{marked_count}</b> chương đánh dấu lỗi/rỗng và <b>{gap_count}</b> chương bị ngắt quãng/nhảy cóc)."
-        )
-        lbl_header.setWordWrap(True)
-        lbl_header.setStyleSheet("font-size: 11pt; padding: 4px;")
-        layout.addWidget(lbl_header)
-
-        table = QTableWidget(dlg)
-        table.setColumnCount(5)
-        table.setHorizontalHeaderLabels(["Chọn", "Số Chương", "Tiêu Đề", "Lý Do / Phân Loại", "File Chứa"])
-        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        table.setAlternatingRowColors(True)
-
-        table.setRowCount(len(missing_items))
-        checkboxes = []
-
-        for row, item in enumerate(missing_items):
-            chk = QCheckBox()
-            chk.setChecked(True)
-            checkboxes.append(chk)
-
-            cell_widget = QWidget()
-            cell_layout = QHBoxLayout(cell_widget)
-            cell_layout.addWidget(chk)
-            cell_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            cell_layout.setContentsMargins(0, 0, 0, 0)
-            table.setCellWidget(row, 0, cell_widget)
-
-            c_num = str(item.get('chap_num', ''))
-            item_c = QTableWidgetItem(f"Chương {c_num}")
-            item_c.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            table.setItem(row, 1, item_c)
-
-            item_t = QTableWidgetItem(item.get('title', ''))
-            table.setItem(row, 2, item_t)
-
-            reason = item.get('reason', '')
-            t_type = item.get('type', '')
-            type_label = "❌ Đánh dấu lỗi" if t_type == 'marked' else "🔲 Ngắt quãng"
-            item_r = QTableWidgetItem(f"[{type_label}] {reason}")
-            table.setItem(row, 3, item_r)
-
-            item_f = QTableWidgetItem(item.get('file', ''))
-            table.setItem(row, 4, item_f)
-
-        layout.addWidget(table)
-
-        btn_sel_layout = QHBoxLayout()
-        btn_sel_all = QPushButton("Chọn Tất Cả")
-        btn_desel_all = QPushButton("Bỏ Chọn Tất Cả")
-        btn_sel_all.clicked.connect(lambda: [c.setChecked(True) for c in checkboxes])
-        btn_desel_all.clicked.connect(lambda: [c.setChecked(False) for c in checkboxes])
-        btn_sel_layout.addWidget(btn_sel_all)
-        btn_sel_layout.addWidget(btn_desel_all)
-        btn_sel_layout.addStretch()
-        layout.addLayout(btn_sel_layout)
-
-        action_res = ["cancel"]
-        btn_action_layout = QHBoxLayout()
-
-        btn_cancel = QPushButton("❌ Hủy Bỏ")
-        btn_cancel.setStyleSheet("padding: 8px 14px;")
-
-        btn_skip = QPushButton("⏩ Bỏ Qua (Tiếp tục cào nối tiếp)")
-        btn_skip.setStyleSheet("padding: 8px 14px;")
-
-        btn_refill = QPushButton("🩹 CÀO BÙ CÁC CHƯƠNG ĐÃ CHỌN NGAY")
-        btn_refill.setObjectName("accent")
-        btn_refill.setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; padding: 8px 18px;")
-
-        def on_refill():
-            action_res[0] = "refill"
-            dlg.accept()
-
-        def on_skip():
-            action_res[0] = "skip"
-            dlg.accept()
-
-        def on_cancel():
-            action_res[0] = "cancel"
-            dlg.reject()
-
-        btn_refill.clicked.connect(on_refill)
-        btn_skip.clicked.connect(on_skip)
-        btn_cancel.clicked.connect(on_cancel)
-
-        btn_action_layout.addWidget(btn_cancel)
-        btn_action_layout.addWidget(btn_skip)
-        btn_action_layout.addWidget(btn_refill)
-        layout.addLayout(btn_action_layout)
-
-        dlg.exec()
-
-        selected_items = [item for chk, item in zip(checkboxes, missing_items) if chk.isChecked()]
-        return action_res[0], selected_items
-
-    def on_browser_selected(self, event):
+# =====================================================================
+# MODULE: trinhduyet/khoitao.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Mixin quản lý vòng đời và cấu hình trình duyệt (Selenium / Edge / Chrome / Firefox).
+"""
+
+import os
+import sys
+import json
+import socket
+import shutil
+import threading
+# Lazy-load Selenium khi khởi động trình duyệt để tối ưu tốc độ mở ứng dụng tức thì
+webdriver = None
+ChromeOptions = None
+EdgeOptions = None
+
+def _ensure_selenium():
+    global webdriver, ChromeOptions, EdgeOptions
+    if webdriver is None:
+        from selenium import webdriver as _wd
+        from selenium.webdriver.chrome.options import Options as _CO
+        from selenium.webdriver.edge.options import Options as _EO
+        webdriver, ChromeOptions, EdgeOptions = _wd, _CO, _EO
+from PyQt6.QtWidgets import (
+    QFileDialog,
+    QMessageBox,
+    QInputDialog,
+    QDialog,
+    QVBoxLayout,
+    QLabel,
+    QListWidget,
+    QHBoxLayout,
+    QPushButton,
+)
+
+
+
+class BrowserManagerMixin:
+    """Mixin quản lý kết nối, cấu hình profile, khởi động và reconnect trình duyệt."""
+    DEBUGGER_PORT = 9222
+
+    def on_browser_selected(self, event=None):
         if self.browser_var.get() == "Tùy chỉnh (.exe)":
             filepath, _ = QFileDialog.getOpenFileName(
                 self,
@@ -3374,16 +1980,6 @@ class TruyenScraperApp(QMainWindow):
                 self.save_settings()
             except Exception:
                 pass
-
-    def set_scraping_ui_state(self, is_scraping: bool):
-        """Cập nhật trạng thái hiển thị của nút Bắt đầu cào khi đang chạy hoặc kết thúc."""
-        if hasattr(self, 'run_btn') and self.run_btn:
-            if is_scraping:
-                self.run_btn.setEnabled(False)
-                self.run_btn.setText("⏳ ĐANG CÀO...")
-            else:
-                self.run_btn.setEnabled(True)
-                self.run_btn.setText("🚀 BẮT ĐẦU CÀO")
 
     def get_active_profile_path(self, browser_name="Chrome"):
         """
@@ -3544,127 +2140,2177 @@ class TruyenScraperApp(QMainWindow):
             except Exception as e:
                 QMessageBox.warning(self, "Lỗi", f"Không thể xóa thư mục (có thể trình duyệt đang mở?):\n{e}")
 
-    def switch_tool(self, target_script):
-        from PyQt6.QtWidgets import QApplication, QMessageBox
-        import subprocess, sys, os
-        
-        # Nếu đang chạy bên trong AudioYT Launcher (qua tool_host hoặc in-process)
-        if os.environ.get("AUDIOYT_HOSTED") == "1":
-            app_class_name = "SangTacVietApp" if "STV" in target_script else "TruyenScraperApp"
-            print(f"CMD_SWITCH_TOOL:{app_class_name}", flush=True)
-            if getattr(self, 'driver', None):
-                self.safe_quit_driver()
-            self.closeEvent = lambda e: e.accept()
-            self.close()
+    def clean_profile_locks(self, profile_dir):
+        """Xóa sạch các file khóa SingletonLock của Chrome/Edge khi bị crash hoặc máy ngủ dậy."""
+        if not profile_dir or not os.path.exists(profile_dir):
+            return
+        for lock_name in ['SingletonLock', 'SingletonCookie', 'SingletonSocket', 'lockfile']:
+            lp = os.path.join(profile_dir, lock_name)
+            if os.path.exists(lp):
+                try:
+                    os.remove(lp)
+                except Exception:
+                    pass
+
+    def free_debugging_port_and_lock(self, port, profile_dir=None, browser_name="chrome"):
+        """Giải phóng cổng debugging và dọn tiến trình zombie giữ lock profile."""
+        import subprocess
+        if profile_dir:
+            self.clean_profile_locks(profile_dir)
+        try:
+            res = subprocess.run(f"netstat -ano | findstr :{port}", shell=True, capture_output=True, text=True)
+            pids = set()
+            for line in res.stdout.strip().splitlines():
+                parts = line.split()
+                if len(parts) >= 5 and f":{port}" in parts[1] and parts[3] in ("LISTENING", "ESTABLISHED", "CLOSE_WAIT"):
+                    pids.add(parts[-1])
+            for pid in pids:
+                if pid and pid != "0":
+                    # Dùng cờ /T để diệt toàn bộ process tree (renderer, gpu, utility), tránh đọng zombie treo máy
+                    subprocess.run(f"taskkill /F /T /PID {pid}", shell=True, capture_output=True)
+        except Exception:
+            pass
+        if profile_dir:
+            self.clean_profile_locks(profile_dir)
+
+    def safe_quit_driver(self, driver=None, timeout=2.5):
+        """Đóng trình duyệt an toàn trong luồng riêng kèm timeout, chống tuyệt đối treo đơ giao diện."""
+        target_driver = driver if driver is not None else getattr(self, 'driver', None)
+        if driver is None or target_driver == getattr(self, 'driver', None):
+            self.driver = None
+
+        if not target_driver:
+            self.clear_browser_session()
             return
 
-        audio_yt_app = None
-        for w in QApplication.topLevelWidgets():
-            if w.inherits("QMainWindow") and hasattr(w, "open_tool"):
-                audio_yt_app = w
-                break
-                
-        if audio_yt_app:
-            app_class_name = "SangTacVietApp" if target_script == "toolcaotruyenSTV.py" else "TruyenScraperApp"
-            current_idx = audio_yt_app.tabs.indexOf(self)
-            if current_idx != -1:
-                tab_title = audio_yt_app.tabs.tabText(current_idx)
-                tab_id = audio_yt_app.tabs.tabToolTip(current_idx)
-                
-                if getattr(self, 'driver', None):
-                    self.safe_quit_driver()
-                
-                audio_yt_app.close_tab(current_idx)
-                audio_yt_app.open_tool(tab_id, tab_title, app_class_name, insert_index=current_idx)
-                return
-                
-        script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), target_script)
-        if os.path.exists(script_path):
-            subprocess.Popen([sys.executable, script_path])
-            if getattr(self, 'driver', None):
-                self.safe_quit_driver()
-            self.close()
-        else:
-            QMessageBox.warning(self, "Lỗi", f"Không tìm thấy file {target_script}")
-
-    def stop_scraping(self):
-        if not getattr(self, 'is_stopped', True):
-            # Hỏi ý kiến người dùng
-            msg = QMessageBox(self)
-            msg.setWindowTitle("Dừng Cào")
-            msg.setText("Bạn có muốn đóng trình duyệt hiện tại không, hay giữ lại để cào tiếp?")
-            msg.setIcon(QMessageBox.Icon.Question)
-            
-            btn_close = msg.addButton("Đóng trình duyệt", QMessageBox.ButtonRole.AcceptRole)
-            btn_keep = msg.addButton("Giữ lại cào tiếp", QMessageBox.ButtonRole.RejectRole)
-            btn_cancel = msg.addButton("Hủy (Tiếp tục cào)", QMessageBox.ButtonRole.DestructiveRole)
-            
-            msg.exec()
-            
-            if msg.clickedButton() == btn_cancel:
-                return  # Hủy thao tác dừng
-                
-            self._force_close_browser_on_stop = (msg.clickedButton() == btn_close)
-            
-            self.is_stopped = True
-            self.pause_event.set()
-            self.batch_queue = []
-            self.current_batch_index = -1
-            self.is_running_batch = False
-            self.is_auto_start_mode = False
-            self.is_auto_run = False
-            self.log("⏹ ĐANG DỪNG CÀO... Sẽ kết thúc tác vụ hiện tại và dừng lại.")
-            self.stop_btn.setEnabled(False)
-            self.pause_btn.setEnabled(False)
-
-    def on_closing(self, keep_browser=False):
-        """Hàm dọn dẹp khi người dùng tắt ứng dụng"""
-        self.is_stopped = True
-        self.batch_queue = []
-        self.current_batch_index = -1
-        self.is_running_batch = False
-        self.is_auto_start_mode = False
-        self.is_auto_run = False
-        if hasattr(self, 'pause_event'):
-            self.pause_event.set()
-        if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
+        debug_port = getattr(self, 'current_debug_port', None) or getattr(self, 'DEBUGGER_PORT', 9222)
+        profile_dir = getattr(self, 'current_profile_dir', None)
+        if not profile_dir and hasattr(self, 'get_active_profile_path'):
             try:
-                self._auto_resume_timer.cancel()
+                b_name = getattr(self, 'current_browser', 'Edge')
+                profile_dir = self.get_active_profile_path(b_name)
             except Exception:
                 pass
-            self._auto_resume_timer = None
-        self._stop_smart_poll = True
 
-        if self.driver:
-            if keep_browser:
-                # Chỉ ngắt tham chiếu, giữ trình duyệt chạy để reconnect lần sau
-                self.driver = None
-            else:
-                self.safe_quit_driver()
+        service_pid = None
+        try:
+            if hasattr(target_driver, 'service') and getattr(target_driver.service, 'process', None):
+                service_pid = target_driver.service.process.pid
+        except Exception:
+            pass
+
+        def _do_quit():
+            try:
+                target_driver.quit()
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_do_quit, daemon=True)
+        t.start()
+        t.join(timeout=timeout)
+
+        # Nếu driver.quit() bị treo quá timeout, cưỡng chế đóng service process
+        if t.is_alive() and service_pid:
+            try:
+                import subprocess
+                subprocess.run(f"taskkill /F /T /PID {service_pid}", shell=True, capture_output=True)
+            except Exception:
+                pass
+
+        # Giải phóng port và dọn dẹp lock/zombie
+        try:
+            self.free_debugging_port_and_lock(debug_port, profile_dir)
+        except Exception:
+            pass
+
+        self.clear_browser_session()
+
+    def _find_free_port(self, start_port=9222):
+        """Tìm port trống bắt đầu từ start_port"""
+        for port in range(start_port, start_port + 100):
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.settimeout(0.05)
+                    result = s.connect_ex(('127.0.0.1', port))
+                    if result != 0:  # Port trống
+                        return port
+            except:
+                continue
+        return start_port  # fallback
+
+    def save_browser_session(self, port, browser_type):
+        """Lưu thông tin session trình duyệt ra file để reconnect sau"""
+        try:
+            os.makedirs(get_caidataudio_dir(), exist_ok=True)
+            data = {
+                "debugger_port": port,
+                "browser_type": browser_type,
+            }
+            session_file = os.path.join(get_caidataudio_dir(), "browser_session.json")
+            with open(session_file, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+        except Exception:
+            pass
+
+    def clear_browser_session(self):
+        """Xóa file session khi không còn trình duyệt"""
+        try:
+            session_file = os.path.join(get_caidataudio_dir(), "browser_session.json")
+            if os.path.exists(session_file):
+                os.remove(session_file)
+        except Exception:
+            pass
+
+    def _is_port_active(self, port):
+        """Kiểm tra xem port có đang được sử dụng không (= trình duyệt còn chạy)"""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(0.05)
+                return s.connect_ex(('127.0.0.1', port)) == 0
+        except:
+            return False
+
+    def try_reconnect_browser(self):
+        """Thử kết nối lại trình duyệt cũ qua Remote Debugging Port.
+        Trả về (driver, session_info) nếu thành công, (None, None) nếu thất bại."""
+        session_file = os.path.join(get_caidataudio_dir(), "browser_session.json")
+        if not os.path.exists(session_file):
+            return None, None
+        try:
+            with open(session_file, "r", encoding="utf-8") as f:
+                session = json.load(f)
+            port = session.get("debugger_port", self.DEBUGGER_PORT)
+            browser_type = session.get("browser_type", "Edge")
+
+            # Kiểm tra port còn active không
+            if not self._is_port_active(port):
+                self.clear_browser_session()
+                return None, None
+
+            # Thử kết nối qua debuggerAddress
+            _ensure_selenium()
+            if browser_type == "Firefox":
+                # Firefox không hỗ trợ debuggerAddress kiểu Chromium
+                self.clear_browser_session()
+                return None, None
+            elif browser_type == "Chrome" or browser_type == "Tùy chỉnh (.exe)":
+                options = ChromeOptions()
+                options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
+                driver = webdriver.Chrome(options=options)
+            else:  # Edge
+                options = EdgeOptions()
+                options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
+                driver = webdriver.Edge(options=options)
+
+            # Ping để chắc chắn driver hoạt động
+            _ = driver.current_url
+            self._inject_cdp_evasions(driver)
+            return driver, session
+        except Exception:
+            self.clear_browser_session()
+            return None, None
+
+    def _inject_cdp_evasions(self, driver):
+        """Tiêm script CDP ẩn webdriver và bắt/ghi đè window.alert để tránh bị đơ trình duyệt và bắt mã lỗi 4002/captcha."""
+        if not driver:
+            return
+        cdp_script = """
+            try {
+                Object.defineProperty(navigator, "webdriver", {get: () => undefined});
+            } catch(e) {}
+            window.lastAlertMsg = '';
+            window.__stvLastReadResp = null;
+            if (!window.originalAlert) {
+                window.originalAlert = window.alert;
+                window.alert = function(msg) {
+                    window.lastAlertMsg = String(msg || '');
+                    console.log('[Intercepted Alert]', msg);
+                };
+            }
+            if (!window.__stvXhrHooked && window.XMLHttpRequest) {
+                window.__stvXhrHooked = true;
+                const origOpen = XMLHttpRequest.prototype.open;
+                XMLHttpRequest.prototype.open = function(method, url) {
+                    try {
+                        const u = String(url || '');
+                        if (u.indexOf('sajax=readchapter') !== -1) {
+                            window.__stvLastReadResp = null;
+                            this.addEventListener('load', function() {
+                                try {
+                                    let txt = this.responseText || '';
+                                    let idx = txt.indexOf('{"');
+                                    if (idx > 0) txt = txt.substring(idx);
+                                    let j = JSON.parse(txt);
+                                    if (j && j.code !== undefined) {
+                                        window.__stvLastReadResp = {
+                                            code: String(j.code),
+                                            err: String(j.err || ''),
+                                            info: String(j.info || ''),
+                                            url: String(j.url || '')
+                                        };
+                                    }
+                                } catch(e) {}
+                            });
+                        }
+                    } catch(e) {}
+                    return origOpen.apply(this, arguments);
+                };
+            }
+        """
+        try:
+            driver.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {
+                'source': cdp_script
+            })
+        except Exception:
+            pass
+
+    def create_driver(self):
+        _ensure_selenium()
+        # Tìm port trống cho remote debugging
+        debug_port = self._find_free_port(self.DEBUGGER_PORT)
         
+        # Hàm hỗ trợ áp dụng cấu hình proxy và DNS
+        def apply_network_options(opt, is_firefox=False):
+            # Nếu mode là Proxy Thủ Công, ta áp dụng manual proxy qua options
+            mode = getattr(self, 'network_mode_var', MockVar("")).get()
+            if "Proxy" in mode:
+                proxy = self.proxy_var.get().strip()
+                if proxy:
+                    if is_firefox:
+                        opt.set_preference("network.proxy.type", 1)
+                        host_port = proxy.split(":")
+                        if len(host_port) >= 2:
+                            opt.set_preference("network.proxy.http", host_port[0])
+                            opt.set_preference("network.proxy.http_port", int(host_port[1]))
+                            opt.set_preference("network.proxy.ssl", host_port[0])
+                            opt.set_preference("network.proxy.ssl_port", int(host_port[1]))
+                    else:
+                        opt.add_argument(f"--proxy-server={proxy}")
+                    
+            if not is_firefox:
+                if "Proton VPN" not in mode:
+                    opt.add_argument("--host-resolver-rules=MAP sangtacviet.pro 103.82.20.93, MAP sangtacviet.com 103.82.20.93, MAP sangtacviet.vip 103.82.20.93")
 
-    def toggle_pause(self):
-        if not self.is_paused:
-            self.is_paused = True
-            self.pause_event.clear()
-            self.pause_btn.setText("▶ TIẾP TỤC")
-            self.refresh_btn.setEnabled(True)
-            self.log("⏸️ ĐÃ TẠM DỪNG. (Hệ thống sẽ dừng lại sau khi xử lý xong tác vụ hiện tại)")
+            dns_type = self.dns_var.get()
+            doh_url = ""
+            if dns_type == "Google (8.8.8.8, 8.8.4.4)":
+                doh_url = "https://dns.google/dns-query"
+            elif dns_type == "Cloudflare (1.1.1.1)":
+                doh_url = "https://cloudflare-dns.com/dns-query"
+            elif dns_type == "AdGuard (Chặn QC)":
+                doh_url = "https://dns.adguard-dns.com/dns-query"
+            elif dns_type == "Tùy chỉnh DoH URL...":
+                doh_url = self.custom_dns_var.get().strip()
+
+            if doh_url:
+                if is_firefox:
+                    opt.set_preference("network.trr.mode", 2)
+                    opt.set_preference("network.trr.uri", doh_url)
+                else:
+                    opt.add_argument("--secure-dns-mode=secure")
+                    opt.add_argument(f"--secure-dns-templates={doh_url}")
+
+        if self.current_browser == "Tùy chỉnh (.exe)":
+            custom_path = self.custom_browser_path_var.get()
+            if not custom_path or not os.path.exists(custom_path):
+                self.log("❌ Lỗi: Chưa chọn hoặc không tìm thấy file .exe của trình duyệt tùy chỉnh.")
+                return None
+                
+            options = ChromeOptions()
+            options.binary_location = custom_path
+            options.page_load_strategy = 'eager'
+            
+            profile_dir = self.get_active_profile_path("Custom")
+            options.add_argument(f"--user-data-dir={profile_dir}")
+            
+            if self.headless_var.get(): options.add_argument("--headless") 
+            apply_network_options(options)
+            
+            options.add_argument("--disable-blink-features=AutomationControlled")
+            options.add_experimental_option("excludeSwitches", ["enable-automation"])
+            options.add_experimental_option('useAutomationExtension', False)
+            options.add_argument("--disable-gpu")
+            options.add_argument("--no-sandbox")
+            options.add_argument("--log-level=3")
+            options.add_argument("window-size=1280,720")
+            options.add_argument(f"--remote-debugging-port={debug_port}")
+            # Tắt hoàn toàn tính năng Prerender / Background New Tab của Edge để không tự sinh tab ntp.msn.com ngầm
+            options.add_argument("--disable-features=msEdgeNewTabPagePrerender,msEdgePreloadNewTabPage,msEdgePreloadTab,msEdgeStartupBoost")
+            options.add_argument("--no-first-run")
+            options.add_argument("--no-default-browser-check")
+            options.add_argument("--disable-backgrounding-occluded-windows")
+            driver = webdriver.Chrome(options=options)
+            self._inject_cdp_evasions(driver)
+            self.save_browser_session(debug_port, self.current_browser)
+            return driver
+        elif self.current_browser == "Chrome":
+            options = ChromeOptions()
+            options.page_load_strategy = 'eager'
+            
+            profile_dir = self.get_active_profile_path("Chrome")
+            self.clean_profile_locks(profile_dir)
+            options.add_argument(f"--user-data-dir={profile_dir}")
+            if self.headless_var.get(): options.add_argument("--headless") 
+            apply_network_options(options)
+            
+            options.add_argument("--disable-blink-features=AutomationControlled")
+            options.add_experimental_option("excludeSwitches", ["enable-automation"])
+            options.add_experimental_option('useAutomationExtension', False)
+            options.add_argument("--disable-gpu")
+            options.add_argument("--no-sandbox")
+            options.add_argument("--log-level=3")
+            options.add_argument("window-size=1280,720")
+            options.add_argument(f"--remote-debugging-port={debug_port}")
+            # Tắt hoàn toàn tính năng Prerender / Background New Tab của Edge để không tự sinh tab ntp.msn.com ngầm
+            options.add_argument("--disable-features=msEdgeNewTabPagePrerender,msEdgePreloadNewTabPage,msEdgePreloadTab,msEdgeStartupBoost")
+            options.add_argument("--no-first-run")
+            options.add_argument("--no-default-browser-check")
+            options.add_argument("--disable-backgrounding-occluded-windows")
+            try:
+                driver = webdriver.Chrome(options=options)
+            except Exception as e:
+                err_str = str(e).lower()
+                if "session not created" in err_str or "instance exited" in err_str or "singletonlock" in err_str:
+                    self.log("⚠️ Phát hiện tiến trình Chrome cũ đang khóa Profile/Port. Đang tự động giải phóng và thử lại...")
+                    self.free_debugging_port_and_lock(debug_port, profile_dir, "chrome")
+                    import time
+                    time.sleep(1.2)
+                    debug_port = self._find_free_port(self.DEBUGGER_PORT + 1)
+                    for arg in list(options.arguments):
+                        if arg.startswith("--remote-debugging-port="):
+                            options.arguments.remove(arg)
+                    options.add_argument(f"--remote-debugging-port={debug_port}")
+                    driver = webdriver.Chrome(options=options)
+                else:
+                    raise e
+            self._inject_cdp_evasions(driver)
+            self.save_browser_session(debug_port, self.current_browser)
+            return driver
+        elif self.current_browser == "Firefox":
+            from selenium.webdriver.firefox.options import Options as FirefoxOptions
+            options = FirefoxOptions()
+            options.page_load_strategy = 'eager'
+            
+            profile_dir = self.get_active_profile_path("Firefox")
+            os.makedirs(profile_dir, exist_ok=True)
+            options.set_preference("profile", profile_dir)
+            options.add_argument("-profile")
+            options.add_argument(profile_dir)
+            
+            if self.headless_var.get(): options.add_argument("--headless")
+            apply_network_options(options, is_firefox=True)
+            
+            options.set_preference("dom.webdriver.enabled", False)
+            options.set_preference('useAutomationExtension', False)
+            driver = webdriver.Firefox(options=options)
+            # Firefox không hỗ trợ reconnect qua debuggerAddress
+            return driver
         else:
-            # Hủy timer auto-resume / smart-poll nếu người dùng bấm thủ công
-            if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
-                self._auto_resume_timer.cancel()
-                self._auto_resume_timer = None
-            self._stop_smart_poll = True
-            self.is_paused = False
-            self.pause_event.set()
-            self.pause_btn.setText("⏸ TẠM DỪNG")
+            options = EdgeOptions()
+            options.page_load_strategy = 'eager'
+            
+            profile_dir = self.get_active_profile_path("Edge")
+            self.clean_profile_locks(profile_dir)
+            options.add_argument(f"--user-data-dir={profile_dir}")
+            if self.headless_var.get(): options.add_argument("--headless")
+            apply_network_options(options)
+            
+            options.add_argument("--disable-blink-features=AutomationControlled")
+            options.add_experimental_option("excludeSwitches", ["enable-automation"])
+            options.add_experimental_option('useAutomationExtension', False)
+            options.add_argument("--disable-gpu")
+            options.add_argument("--no-sandbox")
+            options.add_argument("--log-level=3")
+            options.add_argument("window-size=1280,720")
+            options.add_argument(f"--remote-debugging-port={debug_port}")
+            # Tắt hoàn toàn tính năng Prerender / Background New Tab của Edge để không tự sinh tab ntp.msn.com ngầm
+            options.add_argument("--disable-features=msEdgeNewTabPagePrerender,msEdgePreloadNewTabPage,msEdgePreloadTab,msEdgeStartupBoost")
+            options.add_argument("--no-first-run")
+            options.add_argument("--no-default-browser-check")
+            options.add_argument("--disable-backgrounding-occluded-windows")
+            try:
+                driver = webdriver.Edge(options=options)
+            except Exception as e:
+                err_str = str(e).lower()
+                if "session not created" in err_str or "instance exited" in err_str or "singletonlock" in err_str:
+                    self.log("⚠️ Phát hiện tiến trình Edge cũ đang khóa Profile/Port. Đang tự động giải phóng và thử lại...")
+                    self.free_debugging_port_and_lock(debug_port, profile_dir, "edge")
+                    import time
+                    time.sleep(1.2)
+                    debug_port = self._find_free_port(self.DEBUGGER_PORT + 1)
+                    for arg in list(options.arguments):
+                        if arg.startswith("--remote-debugging-port="):
+                            options.arguments.remove(arg)
+                    options.add_argument(f"--remote-debugging-port={debug_port}")
+                    driver = webdriver.Edge(options=options)
+                else:
+                    raise e
+            self._inject_cdp_evasions(driver)
+            self.save_browser_session(debug_port, self.current_browser)
+            return driver
+
+    def get_or_create_driver(self, is_initial=False):
+        """Lấy trình duyệt hiện tại, thử reconnect trình duyệt cũ, hoặc tạo mới"""
+        # 1. Nếu driver hiện tại còn sống → kiểm tra xem có khớp cấu hình không, dùng luôn nếu khớp
+        if self.driver:
+            # Kiểm tra xem user có đổi trình duyệt trên UI không
+            if getattr(self, 'current_browser', '') == 'Edge':
+                ui_browser = "msedge"
+            else:
+                ui_browser = getattr(self, 'current_browser', self.browser_var.get()).lower()
+                if "edge" in ui_browser: ui_browser = "msedge"
+                elif "tùy chỉnh" in ui_browser: ui_browser = "chrome"
+            
+            try:
+                driver_name = self.driver.name.lower()
+                if "edge" in driver_name: driver_name = "msedge"
+                if driver_name != ui_browser:
+                    self.log(f"🔄 Đã phát hiện đổi trình duyệt sang {self.browser_var.get()}. Đang đóng trình duyệt cũ...")
+                    self.safe_quit_driver()
+                else:
+                    _ = self.driver.current_url
+                    return self.driver
+            except:
+                self.log("⚠️ Trình duyệt cũ đã mất kết nối hoặc bị đóng.")
+                self.driver = None
+
+        # 2. Quét các trình duyệt cũ đang chạy trên các port debugging (Chỉ khi khởi động)
+        if is_initial:
+            def scan_active_browsers():
+                import urllib.request
+                import concurrent.futures
+                
+                def check_port(port):
+                    if self._is_port_active(port):
+                        try:
+                            req = urllib.request.Request(f"http://127.0.0.1:{port}/json/list", headers={'User-Agent': 'Mozilla/5.0'})
+                            with urllib.request.urlopen(req, timeout=0.2) as response:
+                                data = json.loads(response.read().decode('utf-8'))
+                                current_url = "Tab trống"
+                                for tab in data:
+                                    if tab.get('type') == 'page' and tab.get('url') and not tab['url'].startswith('devtools://'):
+                                        current_url = tab['url']
+                                        break
+                                return {"port": port, "url": current_url}
+                        except:
+                            pass
+                    return None
+
+                active = []
+                with concurrent.futures.ThreadPoolExecutor(max_workers=20) as executor:
+                    results = executor.map(check_port, range(self.DEBUGGER_PORT, self.DEBUGGER_PORT + 20))
+                    for r in results:
+                        if r: active.append(r)
+                return active
+
+            active_browsers = scan_active_browsers()
+            if active_browsers:
+                user_choice_event = threading.Event()
+                user_choice = {"port": None}
+                
+                def show_browser_list_dialog():
+                    dialog = QDialog(self)
+                    dialog.setWindowTitle("Phát hiện trình duyệt vô chủ")
+                    dialog.resize(500, 250)
+                    layout = QVBoxLayout(dialog)
+                    layout.addWidget(QLabel("🔍 Quét thấy các trình duyệt đang mở ở chế độ gỡ lỗi (Debugging):"))
+                    
+                    list_widget = QListWidget()
+                    for b in active_browsers:
+                        list_widget.addItem(f"Port {b['port']} - {b['url'][:60]}...")
+                    layout.addWidget(list_widget)
+                    if active_browsers:
+                        list_widget.setCurrentRow(0)
+                    
+                    btn_layout = QHBoxLayout()
+                    btn_use = QPushButton("🔄 Dùng trình duyệt đã chọn")
+                    btn_new = QPushButton("🆕 Tạo trình duyệt mới")
+                    
+                    btn_use.setStyleSheet("background-color: #4CAF50; color: white; padding: 5px;")
+                    btn_new.setStyleSheet("background-color: #f44336; color: white; padding: 5px;")
+                    
+                    btn_layout.addWidget(btn_use)
+                    btn_layout.addWidget(btn_new)
+                    layout.addLayout(btn_layout)
+                    
+                    def on_use():
+                        idx = list_widget.currentRow()
+                        if idx >= 0:
+                            user_choice["port"] = active_browsers[idx]["port"]
+                            dialog.accept()
+                        else:
+                            QMessageBox.warning(dialog, "Lỗi", "Vui lòng chọn 1 trình duyệt trong danh sách!")
+                    
+                    def on_new():
+                        user_choice["port"] = None
+                        dialog.reject()
+                        
+                    btn_use.clicked.connect(on_use)
+                    btn_new.clicked.connect(on_new)
+                    
+                    dialog.exec()
+                    user_choice_event.set()
+                    
+                self.safe_emit_run_on_main(show_browser_list_dialog)
+                user_choice_event.wait()
+                
+                selected_port = user_choice["port"]
+                if selected_port:
+                    _ensure_selenium()
+                    browser_type = getattr(self, 'current_browser', self.browser_var.get())
+                    self.log(f"🔄 Đang kết nối lại trình duyệt cũ ở Port {selected_port}...")
+                    try:
+                        if browser_type == "Chrome" or browser_type == "Tùy chỉnh (.exe)":
+                            options = ChromeOptions()
+                            options.add_experimental_option("debuggerAddress", f"127.0.0.1:{selected_port}")
+                            reconnected_driver = webdriver.Chrome(options=options)
+                        elif browser_type == "Firefox":
+                            self.log("⚠️ Firefox không hỗ trợ kết nối lại. Sẽ tạo mới.")
+                            reconnected_driver = None
+                        else:
+                            options = EdgeOptions()
+                            options.add_experimental_option("debuggerAddress", f"127.0.0.1:{selected_port}")
+                            reconnected_driver = webdriver.Edge(options=options)
+                            
+                        if reconnected_driver:
+                            self._inject_cdp_evasions(reconnected_driver)
+                            self.log("✅ Đã kết nối lại trình duyệt cũ thành công!")
+                            self.driver = reconnected_driver
+                            self.save_browser_session(selected_port, browser_type)
+                            return self.driver
+                    except Exception as e:
+                        self.log(f"❌ Lỗi kết nối lại: {e}")
+                else:
+                    self.log("🆕 Bỏ qua các trình duyệt cũ và tạo mới (không đóng để tránh ảnh hưởng tool khác)...")
+                    self.clear_browser_session()
+
+        # 3. Tạo trình duyệt mới (logic gốc)
+        # LUÔN CẬP NHẬT LẠI THIẾT LẬP TỪ GIAO DIỆN TRƯỚC KHI TẠO MỚI (Trình duyệt, VPN...)
+        self.current_browser = self.browser_var.get()
+        vpn_active = "Proton VPN" in self.network_mode_var.get()
+        
+        if vpn_active:
+            self.log(f"⏳ Đang khởi động trình duyệt {self.current_browser} với VPN...")
+        else:
+            self.log(f"⏳ Đang khởi động trình duyệt {self.current_browser}...")
+        try:
+            self.driver = self.create_driver()
+        except Exception as e:
+            self.log(f"❌ Lỗi khởi động {self.current_browser}: {e}. Đang dọn dẹp và thử lại...")
+            p_path = self.get_active_profile_path(self.current_browser)
+            self.free_debugging_port_and_lock(self.DEBUGGER_PORT, p_path, self.current_browser.lower())
+            import time
+            time.sleep(1.5)
+            try:
+                self.driver = self.create_driver()
+            except Exception as e_retry:
+                self.log(f"❌ Thử lại {self.current_browser} thất bại: {e_retry}. Thử chuyển qua Edge...")
+                prev_b = self.current_browser
+                self.current_browser = "Edge"
+                if hasattr(self, 'browser_var'):
+                    self.browser_var.set("Edge")
+                if hasattr(self, 'browser_combo'):
+                    self.safe_emit_run_on_main(lambda: self.browser_combo.setCurrentText("Edge"))
+                
+                # Tự động đồng bộ profile sang edge
+                edge_prof = getattr(self, 'browser_profiles', {}).get("Edge", "edge")
+                if hasattr(self, 'profile_var'):
+                    self.profile_var.set(edge_prof)
+                self.safe_emit_run_on_main(self.refresh_profile_list)
+                if hasattr(self, 'save_settings'):
+                    try:
+                        self.save_settings()
+                    except Exception:
+                        pass
+                
+                try:
+                    self.driver = self.create_driver()
+                except Exception as e2:
+                    self.log(f"❌ Lỗi: Không thể khởi chạy trình duyệt: {e2}")
+                    self.current_browser = prev_b
+                    return None
+        
+        # Mở tab cài Proton VPN nếu chọn
+        if vpn_active and self.driver:
+            self.log("🌐 Mở tab cài đặt Proton VPN. Vui lòng cài đặt và bật VPN, sau đó cài đặt hoàn tất thì cào tiếp!")
+            try:
+                self.driver.execute_script("window.open('https://chromewebstore.google.com/detail/proton-vpn-fast-secure/jplgfhpmjnbigmhklmmbgecoobifkmpa', '_blank');")
+            except:
+                pass
+        
+        return self.driver
+
+    def refresh_browser_thread(self):
+        """Khởi động luồng làm mới trình duyệt để không đơ UI"""
+        threading.Thread(target=self.refresh_browser_logic, daemon=True).start()
+
+    def refresh_browser_logic(self):
+        self.log("🔄 Đang đóng trình duyệt cũ và khởi tạo lại...")
+        if hasattr(self, 'safe_emit_run_on_main'):
+            self.safe_emit_run_on_main(lambda: self.refresh_btn.setEnabled(False))
+            self.safe_emit_run_on_main(lambda: self.run_btn.setEnabled(False))
+        else:
             self.refresh_btn.setEnabled(False)
-            self.log("▶ ĐÃ TIẾP TỤC CÀO.")
+            self.run_btn.setEnabled(False)
+
+        self.safe_quit_driver()
+        
+        self.get_or_create_driver()
+        self.log("✅ Đã làm mới trình duyệt thành công! Bạn có thể cào tiếp.")
+        if hasattr(self, 'safe_emit_run_on_main'):
+            self.safe_emit_run_on_main(lambda: self.refresh_btn.setEnabled(True))
+            self.safe_emit_run_on_main(lambda: self.run_btn.setEnabled(True))
+        else:
+            self.refresh_btn.setEnabled(True)
+            self.run_btn.setEnabled(True)
+
+    def clear_browser_login(self):
+        if not self.driver:
+            QMessageBox.information(self, "Thông báo", "Trình duyệt chưa được khởi chạy!")
+            return
+        try:
+            self.driver.delete_all_cookies()
+            try:
+                self.driver.execute_script("window.localStorage.clear(); window.sessionStorage.clear();")
+            except: pass
+            self.driver.refresh()
+            self.log("🗑 Đã xóa toàn bộ trạng thái đăng nhập, Cookie và làm mới trang web!")
+            QMessageBox.information(self, "Thành công", "Đã đăng xuất & xóa sạch dữ liệu duyệt web hiện tại!")
+        except Exception as e:
+            self.log(f"❌ Lỗi khi xóa cookie: {e}")
+
+
+
+# =====================================================================
+# MODULE: trinhduyet/giaicaptcha.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Mixin xử lý tự động giải Captcha và thoát tạm dừng thông minh cho SangTacViet.
+"""
+
+import time
+import json
+import random
+import threading
+import base64
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.action_chains import ActionChains
+
+
+class CaptchaSolverMixin:
+    """Mixin giải mã captcha Cloudflare Turnstile, STV Directed Graph Captcha, và tự động resume sau pause."""
+
+    def try_solve_stv_captcha(self, driver):
+        """Cơ chế thoát Captcha bậc thang (Cloudflare Turnstile -> STV Captcha OpenCV/OCR -> Kiểm tra tự động sau F5)."""
+        try:
+            # Luôn dọn sạch alert Javascript đang treo (nếu có) để Selenium không bị UnexpectedAlertPresentException
+            try:
+                if hasattr(self, 'check_and_dismiss_stv_alert'):
+                    self.check_and_dismiss_stv_alert(driver)
+            except Exception:
+                pass
+            # Kiểm tra xem có đang hiện Captcha hay bị chặn không
+            has_captcha = driver.execute_script(r"""
+                let pList = document.querySelectorAll('.captcha-window, #captchadiv, .captcha-container, img.captcha-image, iframe[src*="turnstile"], iframe[src*="challenges"], .cf-turnstile, [id*="captcha-modal"]');
+                for (let p of pList) {
+                    let st = window.getComputedStyle(p);
+                    if (st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0') {
+                        let r = p.getBoundingClientRect();
+                        if (r.width > 0 && r.height > 0) return true;
+                    }
+                }
+                let txt = document.body ? document.body.innerText.toLowerCase() : '';
+                if ((txt.includes('xác thực') && (txt.includes('captcha') || txt.includes('cloudflare') || txt.includes('turnstile'))) && !document.getElementById('content-container')?.querySelector('.contentbox')) return true;
+                if (document.title && (document.title.toLowerCase().includes('just a moment') || document.title.toLowerCase().includes('cloudflare'))) return true;
+                let alertMsg = (window.lastAlertMsg || '').toLowerCase();
+                if (alertMsg.includes('xác thực') || alertMsg.includes('captcha') || alertMsg.includes('21')) return true;
+                return false;
+            """)
+            if not has_captcha:
+                return self.is_stv_chapter_ready(driver)
+
+            # Thử mở modal nếu phát hiện yêu cầu captcha nhưng modal chưa hiển thị
+            try:
+                driver.execute_script(r"""
+                    let isOpen = false;
+                    let pList = document.querySelectorAll('.captcha-window, #captchadiv, .captcha-container, [id*="captcha-modal"]');
+                    for (let p of pList) {
+                        let st = window.getComputedStyle(p);
+                        if (st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0') { isOpen = true; break; }
+                    }
+                    if (!isOpen && window.ui && window.ui.captcha && typeof window.ui.captcha.open === 'function') {
+                        try { window.ui.captcha.open('read', 'sangtacviet'); } catch(e) {}
+                    }
+                """)
+                time.sleep(0.8)
+            except Exception:
+                pass
+
+            self.log("🛡️ Phát hiện hộp thoại Captcha! Đang kích hoạt thuật toán thoát Captcha...")
+
+            # BƯỚC 1: ƯU TIÊN CLOUDFLARE TURNSTILE (DẤU TICK)
+            try:
+                cf_tab = driver.find_elements(By.CSS_SELECTOR, ".captcha-provider.cloudflare")
+                if cf_tab and cf_tab[0].is_displayed():
+                    self.log("   👉 [Bậc 1] Chuyển sang tab Cloudflare Turnstile...")
+                    driver.execute_script("arguments[0].click();", cf_tab[0])
+                    time.sleep(1.5)
+
+                # Chờ và tìm iframe Turnstile để tick hoặc xem web đã tự tick chưa
+                for wait_sec in range(8):
+                    if self.is_stv_chapter_ready(driver):
+                        self.log("   ✅ Cloudflare Turnstile đã tự động xác thực và mở nội dung!")
+                        return True
+                    iframes = driver.find_elements(By.CSS_SELECTOR, "iframe[src*='turnstile'], iframe[src*='challenges']")
+                    if iframes:
+                        for iframe in iframes:
+                            if iframe.is_displayed():
+                                self.log("   🖱️ Đang tự động click vào ô xác thực Cloudflare Turnstile...")
+                                driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", iframe)
+                                time.sleep(0.3)
+                                try:
+                                    ActionChains(driver).move_to_element_with_offset(iframe, 30, 30).click().perform()
+                                except Exception:
+                                    try:
+                                        ActionChains(driver).move_to_element(iframe).click().perform()
+                                    except Exception:
+                                        pass
+                                break
+                    time.sleep(1.5)
+                    if self.is_stv_chapter_ready(driver):
+                        self.log("   ✅ Đã vượt qua Cloudflare Turnstile thành công!")
+                        return True
+            except Exception as e_cf:
+                self.log(f"   ⚠️ Lỗi thử Cloudflare Turnstile: {e_cf}")
+
+            # BƯỚC 2: THỬ GIẢI STV CAPTCHA NỘI BỘ (ĐỒ THỊ MŨI TÊN VÒNG TRÒN ĐỎ) BẰNG OPENCV + OCR (NẾU CÓ)
+            try:
+                stv_tab = driver.find_elements(By.CSS_SELECTOR, ".captcha-provider.sangtacviet")
+                if stv_tab and stv_tab[0].is_displayed():
+                    self.log("   👉 [Bậc 2] Chuyển sang STV Captcha nội bộ (Đồ thị mũi tên)...")
+                    driver.execute_script("arguments[0].click();", stv_tab[0])
+                    time.sleep(1.5)
+
+                captcha_imgs = driver.find_elements(By.CSS_SELECTOR, "img.captcha-image")
+                if captcha_imgs and captcha_imgs[0].is_displayed():
+                    solved_str = self.solve_stv_directed_graph_captcha(driver, captcha_imgs[0])
+                    if solved_str:
+                        self.log(f"   🤖 Giải mã đồ thị STV Captcha: '{solved_str}' -> Đang gửi xác thực...")
+                        driver.execute_script(f"""
+                            let inp = document.querySelector('textarea.captcha-input, input.captcha-input');
+                            if (inp) {{
+                                inp.value = {json.dumps(solved_str)};
+                                inp.dispatchEvent(new Event('input', {{bubbles: true}}));
+                            }}
+                            let btn = document.querySelector('button.captcha-button');
+                            if (btn) btn.click();
+                        """)
+                        time.sleep(2.5)
+                        if self.is_stv_chapter_ready(driver):
+                            self.log("   ✅ Đã giải thành công STV Captcha nội bộ!")
+                            return True
+            except Exception as e_stv:
+                self.log(f"   ⚠️ Bỏ qua giải tự động STV Captcha: {e_stv}")
+
+            return self.is_stv_chapter_ready(driver)
+        except Exception:
+            return False
+
+    def solve_stv_directed_graph_captcha(self, driver, img_element):
+        """Giải ảnh STV Captcha đồ thị có hướng xuất phát từ vòng tròn đỏ bằng OpenCV + OCR (nếu môi trường có cài đặt)."""
+        try:
+            try:
+                import cv2
+                import numpy as np
+            except (ImportError, AttributeError, Exception):
+                return None
+
+            img_b64 = driver.execute_script("""
+                let img = arguments[0];
+                let canvas = document.createElement('canvas');
+                canvas.width = img.naturalWidth || img.width || 250;
+                canvas.height = img.naturalHeight || img.height || 120;
+                let ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+                return canvas.toDataURL('image/png').split(',')[1];
+            """, img_element)
+            if not img_b64:
+                return None
+            img_bytes = base64.b64decode(img_b64)
+            nparr = np.frombuffer(img_bytes, np.uint8)
+            img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+            if img is None:
+                return None
+
+            # Tìm tâm vòng tròn màu đỏ (Start Node)
+            hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+            mask1 = cv2.inRange(hsv, np.array([0, 100, 100]), np.array([12, 255, 255]))
+            mask2 = cv2.inRange(hsv, np.array([165, 100, 100]), np.array([180, 255, 255]))
+            red_mask = cv2.bitwise_or(mask1, mask2)
+            contours, _ = cv2.findContours(red_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            if not contours:
+                return None
+            largest_red = max(contours, key=cv2.contourArea)
+            M = cv2.moments(largest_red)
+            if M["m00"] == 0:
+                return None
+            start_x = int(M["m10"] / M["m00"])
+            start_y = int(M["m01"] / M["m00"])
+
+            # Thử dùng EasyOCR nếu có
+            try:
+                import easyocr
+                if not hasattr(self, '_easyocr_reader'):
+                    self._easyocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
+                ocr_res = self._easyocr_reader.readtext(img)
+            except (ImportError, Exception):
+                return None
+            if not ocr_res:
+                return None
+            nodes = []
+            for (bbox, text, prob) in ocr_res:
+                clean_t = text.strip()
+                if not clean_t:
+                    continue
+                cx = int(sum(p[0] for p in bbox) / 4)
+                cy = int(sum(p[1] for p in bbox) / 4)
+                nodes.append({'char': clean_t[0], 'pos': (cx, cy)})
+            if not nodes:
+                return None
+            # Sắp xếp bắt đầu từ node gần vòng tròn đỏ nhất và nối theo khoảng cách gần nhất
+            nodes.sort(key=lambda n: (n['pos'][0] - start_x)**2 + (n['pos'][1] - start_y)**2)
+            ordered = [nodes.pop(0)]
+            while nodes:
+                last_pos = ordered[-1]['pos']
+                nodes.sort(key=lambda n: (n['pos'][0] - last_pos[0])**2 + (n['pos'][1] - last_pos[1])**2)
+                ordered.append(nodes.pop(0))
+            return "".join(n['char'] for n in ordered)
+        except Exception:
+            return None
+
+    def auto_resume_after_pause(self, min_minutes=3, max_minutes=5, driver=None, current_chap=None):
+        """
+        Tự động kiểm tra định kỳ mỗi 10 giây một lần trong lúc tạm dừng (3-5 phút):
+        - Nếu phát hiện nội dung đúng chương cần cào đã hiển thị (do người dùng giải, hoặc sau F5 web tự tick xác thực),
+          LẬP TỨC tự động tiếp tục cào ngay mà không cần đợi hết 3-5 phút!
+        - Nếu hết 3-5 phút mà chưa hiện, tự động tiếp tục để chu trình thử F5/kiểm tra lại.
+        """
+        if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
+            self._auto_resume_timer.cancel()
+            self._auto_resume_timer = None
+
+        self._stop_smart_poll = False
+        self.play_alert_sound()
+
+        delay_seconds = random.uniform(min_minutes * 60, max_minutes * 60)
+        delay_minutes = delay_seconds / 60
+        chap_label = f"Chương {current_chap}" if current_chap is not None else "chương hiện tại"
+        self.log(f"⏱️ Đang tạm dừng đợi thoát Captcha (tối đa {delay_minutes:.1f} phút). Tự động kiểm tra mỗi 10s/lần xem {chap_label} đã hiện nội dung chưa...")
+
+        def _smart_poll_worker():
+            start_wait = time.time()
+            check_count = 0
+            while self.is_paused and not getattr(self, 'is_stopped', False) and not getattr(self, '_stop_smart_poll', False):
+                # Đợi 10 giây (chia nhỏ 1s để phản hồi ngay nếu bấm nút Tiếp tục thủ công)
+                for _ in range(10):
+                    if not self.is_paused or getattr(self, 'is_stopped', False) or getattr(self, '_stop_smart_poll', False):
+                        return
+                    time.sleep(1)
+
+                if not self.is_paused or getattr(self, 'is_stopped', False) or getattr(self, '_stop_smart_poll', False):
+                    return
+
+                check_count += 1
+                elapsed = time.time() - start_wait
+                active_driver = getattr(self, 'driver', None) or driver
+
+                if active_driver:
+                    try:
+                        # Dọn sạch alert Javascript đang treo trước khi truy cập DOM
+                        try:
+                            if hasattr(self, 'check_and_dismiss_stv_alert'):
+                                self.check_and_dismiss_stv_alert(active_driver)
+                        except Exception:
+                            pass
+
+                        # Thử kích hoạt click nếu chương đang ở trạng thái "Nhấp vào để tải chương" hoặc tự động tick Turnstile
+                        try:
+                            active_driver.execute_script(r"""
+                                let c = document.getElementById('content-container');
+                                let cText = c ? (c.innerText || '').toLowerCase() : '';
+                                let alertMsg = (window.lastAlertMsg || '').toLowerCase();
+                                let is4002 = alertMsg.includes('4002') || cText.includes('4002') || alertMsg.includes('quá tải');
+                                if (!is4002 && cText.includes('nhấp vào để tải chương')) {
+                                    try { c.click(); } catch(e) {}
+                                }
+                            """)
+                            # Thử xem có iframe Cloudflare Turnstile để hỗ trợ tự động tick không
+                            iframes = active_driver.find_elements(By.CSS_SELECTOR, "iframe[src*='turnstile'], iframe[src*='challenges'], iframe[src*='cloudflare']")
+                            for ifr in iframes:
+                                try:
+                                    if ifr.is_displayed():
+                                        # Thử click tọa độ tiêu chuẩn của ô checkbox Turnstile
+                                        ActionChains(active_driver).move_to_element_with_offset(ifr, 35, 35).click().perform()
+                                        break
+                                except Exception:
+                                    pass
+                        except Exception:
+                            pass
+
+                        # Kiểm tra xem nội dung đúng chương cần cào đã hiển thị chưa
+                        status = self.get_stv_chapter_status(active_driver, current_chap=current_chap)
+                        if status.get('status') == 'paywall' or getattr(self, '_paywall_detected', False):
+                            self.log(f"🛑 [Kiểm tra sau {int(elapsed)}s] Phát hiện chương khóa / yêu cầu nạp điểm SFPoint ({status.get('reason')}). DỪNG CÀO HOÀN TOÀN!")
+                            self.is_stopped = True
+                            self._stop_smart_poll = True
+                            self.safe_emit_run_on_main(self.toggle_pause)
+                            return
+                        elif status.get('ready'):
+                            title_found = status.get('title', '')
+                            self.log(f"✅ [Kiểm tra lần {check_count} - sau {int(elapsed)}s] Phát hiện nội dung {chap_label} ({title_found}) đã hiển thị đầy đủ! Tự động tiếp tục cào ngay!")
+                            self.safe_emit_run_on_main(self.toggle_pause)
+                            return
+                        elif status.get('status') == 'wrong_chapter':
+                            remaining = max(0, int(delay_seconds - elapsed))
+                            self.log(f"   ⚠️ [Kiểm tra lần {check_count} - {int(elapsed)}s] Phát hiện SAI CHƯƠNG: {status.get('reason')}")
+                            # Tự động điều hướng URL chuẩn của chương cần cào (ưu tiên expected_url từ status nếu có)
+                            target_u = status.get('expected_url') or ''
+                            if not target_u:
+                                canon_t = self.find_canonical_chapter(current_chap)
+                                target_u = canon_t.get('url', '') if canon_t else ''
+                            if target_u:
+                                if not target_u.startswith('http'):
+                                    import urllib.parse
+                                    target_u = urllib.parse.urljoin(active_driver.current_url, target_u)
+                                self.log(f"   👉 Tự động điều hướng lại URL chuẩn của {chap_label}: {target_u}")
+                                try:
+                                    active_driver.get(target_u)
+                                except Exception:
+                                    pass
+                        elif status.get('status') == 'stv_load_failed':
+                            remaining = max(0, int(delay_seconds - elapsed))
+                            self.log(f"   🔍 [Kiểm tra lần {check_count} - {int(elapsed)}s] Máy chủ STV báo lỗi tải ({status.get('reason')}). Đang kích hoạt Rescan và đợi tải lại... (Còn ~{remaining}s)")
+                            try:
+                                self.trigger_stv_rescan(active_driver)
+                            except Exception:
+                                pass
+                        elif status.get('status') == 'too_short':
+                            self.log(f"✅ [Kiểm tra sau {int(elapsed)}s] Phát hiện {chap_label} có nội dung ngắn thực tế ({status.get('reason')}). Tự động tiếp tục cào ngay!")
+                            self._chapter_allow_short = True
+                            self.safe_emit_run_on_main(self.toggle_pause)
+                            return
+                        elif status.get('status') in ['error_4002', 'loading'] or any(kw in str(status.get('reason', '')).lower() for kw in ['tiêu đề đang nạp', 'đang tải nội dung', 'tải chương thất bại']):
+                            remaining = max(0, int(delay_seconds - elapsed))
+                            r_info = status.get('reason') or "máy chủ STV quá tải / chưa nạp nội dung"
+                            self.log(f"   🔍 [Kiểm tra lần {check_count} - {int(elapsed)}s] {chap_label} chưa hiển thị ({r_info}), đợi thêm 10s... (Còn ~{remaining}s sẽ tự thả)")
+                            # THĂM DÒ TÍCH CỰC (ACTIVE SMART-POLL): Cứ mỗi 30-40s chủ động kích hoạt AJAX rescan & clear cache để đánh thức máy chủ STV
+                            if check_count % 3 == 0:
+                                try:
+                                    self.trigger_stv_rescan(active_driver)
+                                except Exception:
+                                    pass
+                            if check_count % 6 == 0:
+                                try:
+                                    active_driver.refresh()
+                                    self.try_solve_stv_captcha(active_driver)
+                                except Exception:
+                                    pass
+                        else:
+                            remaining = max(0, int(delay_seconds - elapsed))
+                            fail_reason = status.get('reason', status.get('status', 'Chưa mở'))
+                            err_str = str(fail_reason).lower()
+                            if "invalid session id" in err_str or "disconnected" in err_str or "not connected" in err_str or "no such window" in err_str:
+                                self.log(f"   ⚠️ [Phát hiện mất kết nối trình duyệt (máy ngủ dậy/văng socket)] Đang tự động khôi phục lại trình duyệt...")
+                                try:
+                                    if hasattr(self, 'safe_quit_driver'):
+                                        self.safe_quit_driver(active_driver)
+                                    else:
+                                        active_driver.quit()
+                                except Exception:
+                                    pass
+                                self.driver = None
+                                new_driver = self.get_or_create_driver()
+                                if new_driver:
+                                    active_driver = new_driver
+                                    self.driver = new_driver
+                                    canon_t = self.find_canonical_chapter(current_chap)
+                                    target_u = (canon_t.get('url') if canon_t else None) or getattr(self, '_current_crawling_url', None)
+                                    if target_u and target_u.startswith('http'):
+                                        try:
+                                            active_driver.get(target_u)
+                                            self.log(f"   🌐 Đã nạp lại {chap_label} trên trình duyệt mới: {target_u}")
+                                        except Exception:
+                                            pass
+                                continue
+                            self.log(f"   🔍 [Kiểm tra lần {check_count} - {int(elapsed)}s] {chap_label} chưa mở ({fail_reason}), đợi thêm 10s... (Còn ~{remaining}s sẽ tự thả)")
+                    except Exception:
+                        pass
+
+                # Nếu đã hết 3-5 phút chờ thì thả để thử tải lại/cào tiếp
+                if elapsed >= delay_seconds:
+                    if self.is_paused and not getattr(self, 'is_stopped', False):
+                        self.log(f"⏱️ Đã hết thời gian đợi ({delay_minutes:.1f} phút). Tự động tiếp tục để tải lại {chap_label}...")
+                        self.safe_emit_run_on_main(self.toggle_pause)
+                    return
+
+        poll_thread = threading.Thread(target=_smart_poll_worker, daemon=True)
+        poll_thread.start()
+
+
+
+# =====================================================================
+# MODULE: tientrinh/luutru.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Mixin quản lý ghi file đầu ra, lưu lịch sử cào và đổi tên thư mục hoàn thành.
+"""
+
+import os
+import re
+import json
+import time
+import glob
+
+
+
+class OutputWriterMixin:
+    """Mixin cung cấp logic ghi file text, chống trùng lặp, tạo slot rỗng và đổi tên hoàn thành."""
+
+    def resolve_chapter_url(self, chap_num, fallback_url="", driver=None):
+        """
+        Truy xuất link chương chuẩn (chap_url) và link truyện (menu_url) cho một số chương.
+        Trả về tuple: (chap_url: str, menu_url: str)
+        """
+        chap_url = ""
+        menu_url = getattr(self, "stv_menu_url", "") or ""
+
+        ident = getattr(self, "target_source_identity", None) or {}
+        if not menu_url and ident.get("menu_url"):
+            menu_url = ident["menu_url"]
+
+        if not menu_url and hasattr(self, "url_entry"):
+            try:
+                raw_entry = self.url_entry.text().strip()
+                if raw_entry:
+                    e_ident = extract_stv_novel_identity(raw_entry)
+                    menu_url = e_ident.get("menu_url") or normalize_stv_url(raw_entry)
+                    if not ident.get("host"):
+                        ident = e_ident
+            except Exception:
+                pass
+
+        def _is_valid_chap_url(u):
+            if not u or not isinstance(u, str):
+                return False
+            u_s = u.strip()
+            if not u_s or u_s.startswith(("about:", "data:", "chrome:", "javascript:")):
+                return False
+            u_id = extract_stv_novel_identity(u_s)
+            cid = u_id.get("cid")
+            return bool(cid and str(cid) != "0")
+
+        def _to_abs(u):
+            if not u:
+                return ""
+            u = str(u).strip()
+            if u.startswith(("http://", "https://")):
+                return u
+            import urllib.parse
+            base = menu_url or "https://sangtacviet.pro"
+            return urllib.parse.urljoin(base, u)
+
+        # 1. Kiểm tra fallback_url
+        if _is_valid_chap_url(fallback_url):
+            chap_url = _to_abs(fallback_url)
+
+        # 2. Kiểm tra mục lục chuẩn (Canonical TOC) nếu chưa có hoặc fallback chỉ là menu
+        if not chap_url and chap_num is not None and hasattr(self, "find_canonical_chapter"):
+            try:
+                canon_item = self.find_canonical_chapter(chap_num)
+                if canon_item and canon_item.get("url"):
+                    cand = _to_abs(canon_item["url"])
+                    if _is_valid_chap_url(cand):
+                        chap_url = cand
+            except Exception:
+                pass
+
+        # 3. Kiểm tra driver hiện tại nếu có
+        drv = driver or getattr(self, "driver", None)
+        if not chap_url and drv:
+            try:
+                cur_u = drv.current_url or ""
+                if _is_valid_chap_url(cur_u):
+                    # Chỉ dùng driver.current_url nếu khớp mục tiêu hoặc không tìm được từ TOC
+                    chap_url = _to_abs(cur_u)
+                else:
+                    cur_cid = str(drv.execute_script("return window.currentid || '';") or "").strip()
+                    if cur_cid and cur_cid not in ("0", "1") and menu_url:
+                        chap_url = f"{menu_url.rstrip('/')}/{cur_cid}/"
+            except Exception:
+                pass
+
+        # 4. Dự phòng cho nguồn dich (cid == chap_num)
+        if not chap_url and ident.get("host") == "dich" and menu_url and chap_num is not None:
+            try:
+                c_int = int(chap_num)
+                if c_int >= 0:
+                    chap_url = f"{menu_url.rstrip('/')}/{c_int}/"
+            except Exception:
+                pass
+
+        return chap_url, menu_url
+
+    def save_crawl_history(self, directory, current_chap, chap_info, title_text, filename, content="", chapter_url=None, cid=None, status=None):
+        try:
+            if not directory or not os.path.exists(directory):
+                return
+            hist_file = os.path.join(directory, "lich_su_cao.json")
+            data = {}
+            if os.path.exists(hist_file):
+                try:
+                    with open(hist_file, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                except Exception:
+                    data = {}
+
+            global_num = current_chap if isinstance(current_chap, int) else (chap_info.get('chap_num', 0) if isinstance(chap_info, dict) else 0)
+
+            data["novel_name"] = self.novel_name_var.get().strip() if hasattr(self, 'novel_name_var') else ""
+            if hasattr(self, 'url_entry') and self.url_entry.text().strip():
+                data["novel_url"] = self.url_entry.text().strip()
+            data["last_global_chap"] = global_num
+            data["last_title"] = title_text
+            data["last_file"] = filename
+            if content:
+                data["last_preview"] = content[:500].strip()
+
+            if chap_info and isinstance(chap_info, dict):
+                data["last_part"] = chap_info.get("part", 1)
+                data["last_chap_in_part"] = chap_info.get("chap_in_part", 0)
+                data["last_type"] = chap_info.get("type", "main")
+
+            cur_u = chapter_url or (getattr(self, 'driver', None) and getattr(self.driver, 'current_url', '')) or ""
+            if cur_u and ('/truyen/' in cur_u or '/ttruyen/' in cur_u):
+                data["last_chapter_url"] = cur_u
+            
+            cur_cid = cid or (chap_info.get('cid') if isinstance(chap_info, dict) else None)
+            if not cur_cid and cur_u:
+                m_c = re.search(r'/(?:ttruyen|truyen)/[^/]+/[^/]+/[^/]+/(\d+)/?', cur_u)
+                if m_c: cur_cid = m_c.group(1)
+            if cur_cid:
+                data["last_cid"] = str(cur_cid)
+
+            if status:
+                data["status"] = status
+            elif hasattr(self, 'novel_status_var') and self.novel_status_var.get():
+                data["status"] = self.novel_status_var.get()
+
+            data["total_scraped"] = max(data.get("total_scraped", 0), global_num)
+            data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+
+            with open(hist_file, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def check_and_apply_completion_rename(self, driver, directory, last_title="", is_crawling_next=None):
+        """
+        Đối soát trạng thái online và tự động đổi tên thư mục sang 'Hoàn Thành - ...' khi cào xong hoặc hết truyện.
+        CHỈ KÍCH HOẠT KHI 'CÀO TIẾP' (Resume), cào từ đầu thì bỏ qua.
+        """
+        if is_crawling_next is None:
+            is_crawling_next = getattr(self, 'is_crawling_next', False)
+
+        if not is_crawling_next:
+            self.log("ℹ️ Chế độ 'Cào từ đầu' -> Bỏ qua đối soát đổi tên thư mục và banner hoàn thành.")
+            return directory
+
+        if not directory or not os.path.exists(directory):
+            return directory
+            
+        try:
+            self.log("🔍 [Đối soát hoàn thành]: Đang kiểm tra trạng thái bộ truyện trên trang SangTacViet...")
+            cur_status_info = get_stv_meta_and_tab_status(driver)
+            ui_status = cur_status_info.get('tab', '').strip()
+            meta_status = cur_status_info.get('meta', '').strip()
+            
+            online_status = ui_status if ui_status else meta_status
+            if ui_status:
+                self.log(f"   🌐 Trạng thái từ GIAO DIỆN web (UI): [{ui_status}]")
+            elif meta_status:
+                self.log(f"   ℹ️ Giao diện chưa có, sử dụng thẻ Meta: [{meta_status}]")
+            
+            last_t = str(last_title or '')
+            has_end_keyword = bool(re.search(r'đại kết cục|toàn văn xong|toàn bổn xong|chương cuối|phiên ngoại xong|chung chương|kết thúc|trọn bộ|hoàn thành', last_t, re.IGNORECASE))
+            
+            is_completed = (online_status == "Hoàn Thành") or (has_end_keyword and online_status != "Tạm Ngưng")
+            
+            if is_completed:
+                self.log(f"   ✅ Xác nhận trạng thái online: [Hoàn Thành]{' (Tiêu đề có từ khóa kết thúc)' if has_end_keyword else ''}!")
+                cur_folder_name = os.path.basename(directory)
+                parent_dir = os.path.dirname(directory)
+                
+                m_prefix = re.match(r'^(Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', cur_folder_name)
+                if m_prefix:
+                    pure_name = m_prefix.group(2)
+                    new_folder_name = f"Hoàn Thành - {pure_name}"
+                elif not cur_folder_name.startswith("Hoàn Thành - "):
+                    pure_name = cur_folder_name
+                    new_folder_name = f"Hoàn Thành - {pure_name}"
+                else:
+                    new_folder_name = None
+                
+                if new_folder_name and new_folder_name != cur_folder_name:
+                    new_dir_path = os.path.join(parent_dir, new_folder_name)
+                    if os.path.exists(new_dir_path):
+                        self.log(f"   ⚠️ Thư mục '{new_folder_name}' đã tồn tại sẵn, chuyển hướng sang thư mục này.")
+                        directory = new_dir_path
+                        self.save_dir.set(new_dir_path)
+                    else:
+                        try:
+                            os.rename(directory, new_dir_path)
+                            self.log("\n╔═════════════════════════════════════════════════════════════════════════════════════════╗")
+                            self.log(f"║ 🎉 CHÚC MỪNG: BỘ TRUYỆN ĐÃ HOÀN THÀNH ONLINE!                                           ║")
+                            self.log(f"║ 🏁 ĐÃ CÀO TRỌN VẸN ĐẾN HẾT CHƯƠNG CUỐI CÙNG CỦA TÁC GIẢ!                                ║")
+                            self.log(f"║ 📁 TỰ ĐỘNG ĐỔI TÊN THƯ MỤC:                                                             ║")
+                            self.log(f"║    '{cur_folder_name}' -> '{new_folder_name}'")
+                            self.log("╚═════════════════════════════════════════════════════════════════════════════════════════╝\n")
+                            directory = new_dir_path
+                            self.save_dir.set(new_dir_path)
+                        except Exception as e_ren:
+                            self.log(f"   ⚠️ Không thể đổi tên thư mục: {e_ren}")
+                
+                self.safe_emit_run_on_main(lambda: self.combo_status.setCurrentText("Hoàn Thành"))
+                if hasattr(self, 'novel_status_var'):
+                    self.novel_status_var.set("Hoàn Thành")
+            else:
+                st_display = online_status if online_status else "Đang Ra"
+                self.log(f"   📌 Truyện hiện tại trên web: [{st_display}] (Tác giả đang ra tiếp hoặc chưa đánh dấu kết thúc).")
+            
+            hist_f = os.path.join(directory, "lich_su_cao.json")
+            if os.path.exists(hist_f):
+                try:
+                    with open(hist_f, 'r', encoding='utf-8') as hf:
+                        h_data = json.load(hf)
+                    h_data["status"] = "Hoàn Thành" if is_completed else (online_status or "Đang Ra")
+                    h_data["is_completed"] = bool(is_completed)
+                    if is_completed:
+                        h_data["completed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                    with open(hist_f, 'w', encoding='utf-8') as hf:
+                        json.dump(h_data, hf, ensure_ascii=False, indent=2)
+                except Exception:
+                    pass
+        except Exception as e_stat:
+            self.log(f"   ⚠️ Lỗi khi đối soát trạng thái hoàn thành: {e_stat}")
+            
+        return directory
+
+    def is_chapter_already_saved(self, directory, chap_num):
+        """
+        Kiểm tra xem số chương chap_num đã có nội dung hợp lệ (không phải slot rỗng)
+        trong các file txt của thư mục cào hay chưa để tránh ghi đè slot rỗng bừa bãi.
+        """
+        if not directory or not os.path.exists(directory):
+            return False
+        try:
+            m_chap = int(chap_num)
+            group_start = ((m_chap - 1) // 10) * 10 + 1
+            patterns = [
+                os.path.join(directory, f"ch{group_start}-ch*.txt"),
+                os.path.join(directory, "Truyen_Gop.txt")
+            ]
+            for pat in patterns:
+                for fpath in glob.glob(pat):
+                    try:
+                        with open(fpath, 'r', encoding='utf-8', errors='ignore') as f:
+                            content = f.read()
+                        chunks = content.split('--------------------------------------------------')
+                        for chk in chunks:
+                            chk_s = chk.strip()
+                            if not chk_s: continue
+                            if '[ĐÁNH DẤU CHƯƠNG: KHUYẾT CHƯƠNG / CHƯƠNG RỖNG]' in chk_s:
+                                continue
+                            lines = chk_s.splitlines()
+                            for l in lines[:5]:
+                                if re.search(rf'\b(Chương|Chapter|Thứ|Thu)\s*0*{m_chap}\b', l, re.IGNORECASE):
+                                    return True
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        return False
+
+    def write_empty_chapter_slot(self, directory, missing_chap, overwrite_mode=False, out_format="Cũ", cleared_files=None):
+        """Ghi một slot chương rỗng cho chương bị khuyết (ví dụ mất chương 2 khi nhảy từ 1 lên 3)."""
+        try:
+            m_chap = int(missing_chap)
+            if cleared_files is None:
+                cleared_files = set()
+
+            if "Mới" in out_format:
+                filepath = os.path.join(directory, "Truyen_Gop.txt")
+                mode_write = 'a'
+                if "Truyen_Gop.txt" not in cleared_files:
+                    cleared_files.add("Truyen_Gop.txt")
+                    if overwrite_mode:
+                        mode_write = 'w'
+                        with open(filepath, mode_write, encoding='utf-8') as f:
+                            f.write("#vol: Tập 1\n")
+                    elif not os.path.exists(filepath):
+                        with open(filepath, 'w', encoding='utf-8') as f:
+                            f.write("#vol: Tập 1\n")
+
+                chap_url, menu_url = self.resolve_chapter_url(m_chap)
+                url_lines = ""
+                if chap_url:
+                    url_lines = f"URL đọc: {chap_url}\n"
+                elif menu_url:
+                    url_lines = f"Link truyện: {menu_url}\n"
+
+                marked_block = (
+                    f"#ch: Chương {m_chap}\n"
+                    f"==================================================\n"
+                    f"=== [ĐÁNH DẤU CHƯƠNG: KHUYẾT CHƯƠNG / CHƯƠNG RỖNG] ===\n"
+                    f"Tiêu đề: Chương {m_chap}\n"
+                    f"Số chương: {m_chap}\n"
+                    f"Lý do: Nguồn truyện khuyết số chương (tác giả nhảy cóc)\n"
+                    f"{url_lines}"
+                    f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                    f"==================================================\n\n"
+                    f"[NỘI DUNG CHƯƠNG RỖNG - TÁC GIẢ NHẢY CÓC KHÔNG ĐĂNG CHƯƠNG NÀY]\n\n"
+                    f"--------------------------------------------------\n\n"
+                )
+                with open(filepath, mode_write, encoding='utf-8') as f:
+                    f.write(marked_block)
+                self.last_saved_chap = m_chap
+                self.last_saved_filename = "Truyen_Gop.txt"
+                return "Truyen_Gop.txt"
+            else:
+                group_start = ((m_chap - 1) // 10) * 10 + 1
+                part_suffix = ""  # Khóa cứng không sinh đuôi -pX
+
+                filename = f"ch{group_start}-ch{m_chap}{part_suffix}.txt"
+                filepath = os.path.join(directory, filename)
+
+                search_pattern = os.path.join(directory, f"ch{group_start}-ch*{part_suffix}.txt")
+                for e_file in glob.glob(search_pattern):
+                    b_name = os.path.basename(e_file)
+                    if b_name != filename:
+                        if part_suffix:
+                            if not b_name.endswith(f"{part_suffix}.txt"):
+                                continue
+                        else:
+                            if re.search(r'-p\d+\.txt$', b_name, re.IGNORECASE):
+                                continue
+                        try:
+                            os.replace(e_file, filepath)
+                        except Exception:
+                            pass
+
+                mode_write = 'a'
+                group_key = f"group_{group_start}{part_suffix}"
+                if group_key not in cleared_files:
+                    cleared_files.add(group_key)
+                    if overwrite_mode:
+                        mode_write = 'w'
+
+                chap_url, menu_url = self.resolve_chapter_url(m_chap)
+                url_lines = ""
+                if chap_url:
+                    url_lines = f"URL đọc: {chap_url}\n"
+                elif menu_url:
+                    url_lines = f"Link truyện: {menu_url}\n"
+
+                body_to_write = (
+                    f"==================================================\n"
+                    f"=== [ĐÁNH DẤU CHƯƠNG: KHUYẾT CHƯƠNG / CHƯƠNG RỖNG] ===\n"
+                    f"Tiêu đề: Chương {m_chap}\n"
+                    f"Số chương: {m_chap}\n"
+                    f"Lý do: Nguồn truyện khuyết số chương (tác giả nhảy cóc)\n"
+                    f"{url_lines}"
+                    f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                    f"==================================================\n\n"
+                    f"Chương {m_chap}\n\n"
+                    f"[NỘI DẤU CHƯƠNG RỖNG - TÁC GIẢ NHẢY CÓC KHÔNG ĐĂNG CHƯƠNG NÀY]\n\n"
+                    f"--------------------------------------------------\n\n"
+                )
+
+                with open(filepath, mode_write, encoding='utf-8') as file:
+                    file.write(body_to_write)
+
+                self.last_saved_chap = m_chap
+                self.last_saved_filename = filename
+                self.log(f"   ⚠️ Phát hiện khuyết Chương {m_chap} trong nguồn -> Đã tạo slot rỗng trong {filename} (phân tách bởi --------------------------------------------------).")
+                return filename
+        except Exception as e:
+            self.log(f"   ❌ Lỗi ghi slot rỗng cho Chương {missing_chap}: {e}")
+            return None
+
+    def write_short_chapter_output(self, directory, current_chap, title_text, content, overwrite_mode=False, out_format="Cũ", cleared_files=None, start_chap=1, url=""):
+        """Ghi chương ngắn / thông báo có gắn thẻ đánh dấu vào file 10 chương tuần tự."""
+        try:
+            target_chap = current_chap if (isinstance(current_chap, int) and current_chap >= 0) else 1
+            if cleared_files is None:
+                cleared_files = set()
+
+            chap_url, menu_url = self.resolve_chapter_url(target_chap, fallback_url=url)
+            url_lines = ""
+            if chap_url:
+                url_lines = f"URL đọc: {chap_url}\n"
+            elif menu_url:
+                url_lines = f"Link truyện: {menu_url}\n"
+
+            marked_block = (
+                f"==================================================\n"
+                f"=== [ĐÁNH DẤU CHƯƠNG: THÔNG BÁO / CHƯƠNG NGẮN] ===\n"
+                f"Tiêu đề: {title_text}\n"
+                f"Số chương: {target_chap}\n"
+                f"Độ dài: {len(content.strip())} ký tự (Chuẩn audio: >= 1500 ký tự)\n"
+                f"Phân loại: Chương nội dung ngắn / Thông báo tác giả\n"
+                f"{url_lines}"
+                f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"==================================================\n\n"
+                f"{title_text}\n\n"
+                f"{content.strip()}"
+            )
+            saved_file = self.write_output(directory, target_chap, title_text, marked_block, overwrite_mode, out_format, cleared_files, start_chap)
+            return saved_file
+        except Exception as e:
+            self.log(f"   ❌ Lỗi ghi chương ngắn đánh dấu: {e}")
+            return None
+
+    def write_sub_chapter_output(self, directory, current_chap, title_text, content, overwrite_mode=False, out_format="Cũ", cleared_files=None, start_chap=1, url=""):
+        """Ghi chương phụ / thông báo không có số chương vào file 10 chương với thẻ đánh dấu rõ ràng."""
+        try:
+            target_chap = current_chap if (isinstance(current_chap, int) and current_chap >= 0) else 1
+            if cleared_files is None:
+                cleared_files = set()
+
+            chap_url, menu_url = self.resolve_chapter_url(target_chap, fallback_url=url)
+            url_lines = ""
+            if chap_url:
+                url_lines = f"URL đọc: {chap_url}\n"
+            elif menu_url:
+                url_lines = f"Link truyện: {menu_url}\n"
+
+            marked_block = (
+                f"==================================================\n"
+                f"=== [ĐÁNH DẤU CHƯƠNG: THÔNG BÁO / CHƯƠNG PHỤ KHÔNG SỐ] ===\n"
+                f"Tiêu đề: {title_text}\n"
+                f"Số chương: {target_chap}\n"
+                f"Độ dài: {len(content.strip())} ký tự\n"
+                f"Phân loại: Chương phụ / Ngoại truyện / Thông báo không đánh số\n"
+                f"{url_lines}"
+                f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"==================================================\n\n"
+                f"{title_text}\n\n"
+                f"{content.strip()}"
+            )
+            saved_file = self.write_output(directory, target_chap, title_text, marked_block, overwrite_mode, out_format, cleared_files, start_chap, is_sub_chapter=True)
+            return saved_file
+        except Exception as e:
+            self.log(f"   ❌ Lỗi ghi chương phụ đánh dấu: {e}")
+            return None
+
+    def write_failed_chapter_output(self, directory, current_chap, title_text, reason, url="", overwrite_mode=False, out_format="Cũ", cleared_files=None, start_chap=1):
+        """Ghi chương bị lỗi tải vào file 10 chương với thẻ đánh dấu rõ ràng."""
+        try:
+            org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
+            force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+            real_num = None
+            if not force_seq and title_text:
+                real_num = org.extract_main_number(title_text)
+            if real_num is not None:
+                target_chap = real_num
+            else:
+                target_chap = current_chap if (isinstance(current_chap, int) and current_chap >= 0) else 1
+
+            # Chuẩn hóa title_text: Nếu title_text là placeholder ('_', '-', '...') hoặc không có số chương,
+            # gắn số chương target_chap vào tiêu đề để NovelChapterOrganizer nhận diện đúng số chương và không bị gán nhầm về chương 0 / chương phụ!
+            t_clean = (title_text or '').strip()
+            if not t_clean or t_clean in ['-', '_', '...', 'đang tải'] or real_num is None:
+                clean_suffix = f": {t_clean}" if t_clean and t_clean not in ['-', '_', '...', 'đang tải'] else ""
+                title_text = f"Chương {target_chap}{clean_suffix}"
+
+            if cleared_files is None:
+                cleared_files = set()
+
+            chap_url, menu_url = self.resolve_chapter_url(target_chap, fallback_url=url)
+            resolved_url_display = chap_url or (str(url).strip() if url and str(url).strip() not in ("about:blank", "data:,") else "") or menu_url
+            extra_menu_line = f"Link truyện: {menu_url}\n" if (not chap_url and menu_url and resolved_url_display != menu_url) else ""
+
+            is_sensitive = any(kw in str(reason).lower() for kw in ['nhạy cảm', 'chỉnh sửa'])
+            is_paywall = any(kw in str(reason).lower() for kw in ['sfpoint', 'napsf', 'mua chương', 'vip'])
+            if is_sensitive:
+                tag_name = "NỘI DUNG NHẠY CẢM BỊ KHÓA"
+                hint_msg = "Nội dung chương bị hệ thống khóa do có từ ngữ nhạy cảm, đang chờ tác giả chỉnh sửa lại."
+            elif is_paywall:
+                tag_name = "CHƯƠNG VIP CẦN MUA"
+                hint_msg = "Nguồn gốc yêu cầu nạp điểm/VIP coin để mua chương."
+            else:
+                tag_name = "LỖI TẢI TỪ NGUỒN"
+                hint_msg = "Máy chủ STV tải chậm hoặc chưa kịp đồng bộ từ nguồn gốc (F5 hoặc dùng toolsualoi để quét bù)."
+
+            marked_block = (
+                f"==================================================\n"
+                f"=== [ĐÁNH DẤU CHƯƠNG: {tag_name}] ===\n"
+                f"Tiêu đề: {title_text}\n"
+                f"Số chương: {target_chap}\n"
+                f"Lý do: {reason}\n"
+                f"URL đọc: {resolved_url_display}\n"
+                f"{extra_menu_line}"
+                f"Gợi ý: {hint_msg}\n"
+                f"Thời gian ghi nhận: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+                f"==================================================\n\n"
+                f"{title_text}\n\n"
+                f"[NỘI DUNG CHƯƠNG CHƯA TẢI ĐƯỢC TỪ MÁY CHỦ SANGTACVIET - VUI LÒNG KIỂM TRA TRÊN WEB]"
+            )
+            saved_file = self.write_output(directory, target_chap, title_text, marked_block, overwrite_mode, out_format, cleared_files, start_chap)
+            return saved_file
+        except Exception as e:
+            self.log(f"   ❌ Lỗi ghi chương lỗi đánh dấu: {e}")
+            return None
+
+    def write_output(self, directory, current_chap, title_text, content, overwrite_mode, out_format, cleared_files, start_chap, is_sub_chapter=False):
+        self.last_chapter_content = content
+        target_chap_num = current_chap if (isinstance(current_chap, int) and current_chap >= 0) else 1
+
+        chap_info = None
+        if hasattr(self, 'chapter_organizer') and self.chapter_organizer:
+            chap_info = self.chapter_organizer.process(title_text, current_chap=target_chap_num)
+            title_text = chap_info.get('title', title_text)
+            target_chap_num = chap_info.get('chap_num', target_chap_num)
+
+            if not is_sub_chapter:
+                missing_chaps = chap_info.get('missing_chaps', [])
+                if missing_chaps and not getattr(self.chapter_organizer, 'force_sequence', False) and not getattr(self.chapter_organizer, 'auto_part', False):
+                    for m_chap in missing_chaps:
+                        if not self.is_chapter_already_saved(directory, m_chap):
+                            self.write_empty_chapter_slot(directory, m_chap, overwrite_mode=False, out_format=out_format, cleared_files=cleared_files)
+
+        self.last_saved_title = title_text
+        try:
+            self.update_live_preview(title_text, content)
+        except Exception:
+            pass
+
+        if "Mới" in out_format:
+            filepath = os.path.join(directory, "Truyen_Gop.txt")
+            mode_write = 'a'
+            if "Truyen_Gop.txt" not in cleared_files:
+                cleared_files.add("Truyen_Gop.txt")
+                if overwrite_mode:
+                    mode_write = 'w'
+                    with open(filepath, mode_write, encoding='utf-8') as f:
+                        f.write("#vol: Tập 1\n")
+                    mode_write = 'a'
+                elif not os.path.exists(filepath):
+                    with open(filepath, 'w', encoding='utf-8') as f:
+                        f.write("#vol: Tập 1\n")
+
+            chap_title = title_text if title_text else f"Chương {target_chap_num}"
+            title_block = f"#ch: {chap_title}\n" if self.add_title_var.get() else ""
+
+            if mode_write == 'a' and os.path.exists(filepath):
+                try:
+                    with open(filepath, 'r', encoding='utf-8', errors='ignore') as ef:
+                        existing_data = ef.read()
+                    is_dup = False
+                    clean_t = (title_text or '').strip()
+                    story_lines = [l.strip() for l in content.strip().splitlines() if l.strip() and not l.strip().startswith(('=', '#', '[ĐÁNH DẤU'))]
+                    story_sample = " ".join(story_lines)[:80] if story_lines else ""
+                    title_matched = False
+                    if clean_t and len(clean_t) >= 4 and (f"#ch: {clean_t}\n" in existing_data or f"\n{clean_t}\n" in existing_data or f"Tiêu đề: {clean_t}\n" in existing_data):
+                        title_matched = True
+                    if title_matched:
+                        if story_sample and len(story_sample) >= 30:
+                            if story_sample in existing_data:
+                                is_dup = True
+                        else:
+                            is_dup = True
+                    elif story_sample and len(story_sample) >= 40 and story_sample in existing_data:
+                        is_dup = True
+                    if is_dup:
+                        self.log(f"   ⚠️ [Chương {target_chap_num}] '{clean_t}' đã có sẵn trong Truyen_Gop.txt -> Bỏ qua ghi lặp (Deduplication Guard)!")
+                        self.last_saved_chap = target_chap_num
+                        self.last_saved_filename = "Truyen_Gop.txt"
+                        return "Truyen_Gop.txt"
+                except Exception:
+                    pass
+
+            with open(filepath, mode_write, encoding='utf-8') as file:
+                file.write(f"{title_block}{content}\n\n")
+            if not is_sub_chapter:
+                self.last_saved_chap = target_chap_num
+            self.last_saved_filename = "Truyen_Gop.txt"
+            self.save_crawl_history(directory, target_chap_num, chap_info, title_text, "Truyen_Gop.txt", content)
+            return "Truyen_Gop.txt"
+        else:
+            part_suffix = ''  # Khóa cứng không sinh đuôi -pX
+
+            if is_sub_chapter and self.last_saved_filename and os.path.exists(os.path.join(directory, self.last_saved_filename)):
+                filename = self.last_saved_filename
+                filepath = os.path.join(directory, filename)
+                group_start = ((target_chap_num - 1) // 10) * 10 + 1 if target_chap_num > 0 else 1
+                group_key = f"group_{group_start}{part_suffix}"
+            else:
+                if target_chap_num <= 0:
+                    group_start = 1
+                    filename = f"ch1-ch1{part_suffix}.txt"
+                    group_key = f"group_1{part_suffix}"
+                else:
+                    group_start = ((target_chap_num - 1) // 10) * 10 + 1
+                    filename = f"ch{group_start}-ch{target_chap_num}{part_suffix}.txt"
+                    group_key = f"group_{group_start}{part_suffix}"
+                filepath = os.path.join(directory, filename)
+
+                if not is_sub_chapter and target_chap_num > 0:
+                    search_pattern = os.path.join(directory, f"ch{group_start}-ch*{part_suffix}.txt")
+                    for e_file in glob.glob(search_pattern):
+                        b_name = os.path.basename(e_file)
+                        if b_name != filename:
+                            if part_suffix:
+                                if not b_name.endswith(f"{part_suffix}.txt"):
+                                    continue
+                            else:
+                                if re.search(r'-p\d+\.txt$', b_name, re.IGNORECASE):
+                                    continue
+                            try:
+                                os.replace(e_file, filepath)
+                            except Exception:
+                                pass
+
+            mode_write = 'a'
+            if group_key not in cleared_files:
+                cleared_files.add(group_key)
+                if not is_sub_chapter and (overwrite_mode or (start_chap <= 1 and target_chap_num <= 1 and not os.path.exists(filepath))):
+                    mode_write = 'w'
+
+            content_clean = content.strip()
+            if content_clean.startswith("===") or content_clean.startswith("[ĐÁNH DẤU CHƯƠNG") or content_clean.startswith("="):
+                body_to_write = f"{content_clean}\n\n--------------------------------------------------\n\n"
+            else:
+                title_block = f"{title_text}\n\n" if self.add_title_var.get() else ""
+                body_to_write = f"{title_block}{content_clean}\n\n--------------------------------------------------\n\n"
+
+            if mode_write == 'a' and os.path.exists(filepath):
+                try:
+                    with open(filepath, 'r', encoding='utf-8', errors='ignore') as ef:
+                        existing_data = ef.read()
+                    
+                    is_dup = False
+                    clean_t = (title_text or '').strip()
+                    story_lines = [
+                        l.strip() for l in content_clean.splitlines() 
+                        if l.strip() and not l.strip().startswith((
+                            '=', '#', '[ĐÁNH DẤU', 'Tiêu đề:', 'Số chương:', 'Độ dài:',
+                            'Phân loại:', 'Thời gian:', 'Thời gian ghi nhận:', 'URL đọc:',
+                            'Link truyện:', 'Lý do:', 'Gợi ý:'
+                        ))
+                    ]
+                    story_sample = " ".join(story_lines)[:80] if story_lines else ""
+                    title_matched = False
+                    if clean_t and len(clean_t) >= 4:
+                        if (f"\n{clean_t}\n" in existing_data or 
+                            existing_data.startswith(f"{clean_t}\n") or 
+                            f"Tiêu đề: {clean_t}\n" in existing_data or
+                            f"#ch: {clean_t}\n" in existing_data):
+                            title_matched = True
+                    if title_matched:
+                        if story_sample and len(story_sample) >= 30:
+                            if story_sample in existing_data:
+                                is_dup = True
+                        else:
+                            is_dup = True
+                    elif story_sample and len(story_sample) >= 40 and story_sample in existing_data:
+                        is_dup = True
+                    
+                    if is_dup:
+                        self.log(f"   ⚠️ [Chương {target_chap_num}] '{clean_t}' đã có sẵn trong {filename} -> Bỏ qua ghi lặp (Deduplication Guard)!")
+                        if not is_sub_chapter:
+                            self.last_saved_chap = target_chap_num
+                        self.last_saved_filename = filename
+                        return filename
+                except Exception:
+                    pass
+
+            with open(filepath, mode_write, encoding='utf-8') as file:
+                file.write(body_to_write)
+
+            if not is_sub_chapter:
+                self.last_saved_chap = target_chap_num
+            self.last_saved_filename = filename
+            self.save_crawl_history(directory, target_chap_num, chap_info, title_text, filename, content)
+            return filename
+
+    def scan_novel_missing_and_marked_chapters(self, directory, out_format="Cũ"):
+        """
+        Quét toàn bộ các file .txt trong thư mục truyện để tìm:
+        1. Các chương được đánh dấu lỗi / khuyết (thẻ [ĐÁNH DẤU CHƯƠNG: ...])
+        2. Các chương rỗng / chưa tải được nội dung
+        3. Các chương bị ngắt quãng (Gap) trong chuỗi số 1..max_chap
+        Trả về danh sách các dict chứa thông tin chương cần cào bù.
+        """
+        if not directory or not os.path.exists(directory):
+            return []
+
+        results = []
+        found_chap_nums = set()
+        max_chap = 0
+        error_tags = [
+            'KHUYẾT CHƯƠNG', 'CHƯƠNG RỖNG', 'LỖI TẢI TỪ NGUỒN', 'LỖI MÁY CHỦ',
+            'LỖI BỊ CHẶN', 'CAPTCHA KHÔNG THỂ VƯỢT QUA', 'THIẾU NỘI DUNG',
+            'NỘI DUNG NHẠY CẢM BỊ KHÓA', 'CHƯƠNG VIP CẦN MUA',
+            'CHƯƠNG CHƯA TẢI ĐƯỢC', 'NỘI DUNG CHƯƠNG RỖNG'
+        ]
+
+        def _extract_urls_from_chunk(chk_text):
+            c_url = ""
+            n_url = ""
+            m_u = re.search(r'^(?:URL đọc|URL|Link chương):\s*(\S+)', chk_text, re.MULTILINE | re.IGNORECASE)
+            if m_u:
+                cand = m_u.group(1).strip()
+                if cand and not cand.startswith(('(', '<', 'about:', 'data:', 'N/A')):
+                    if cand.startswith('/'):
+                        cand = f"https://sangtacviet.pro{cand}"
+                    if cand.startswith(('http://', 'https://')):
+                        c_url = cand
+            m_nu = re.search(r'^Link truyện:\s*(\S+)', chk_text, re.MULTILINE | re.IGNORECASE)
+            if m_nu:
+                cand_n = m_nu.group(1).strip()
+                if cand_n.startswith('/'):
+                    cand_n = f"https://sangtacviet.pro{cand_n}"
+                if cand_n.startswith(('http://', 'https://')):
+                    n_url = cand_n
+            return c_url, n_url
+
+        meta_prefixes = (
+            '=', '#', '-', '[ĐÁNH DẤU', 'Tiêu đề:', 'Số chương:', 'Độ dài:',
+            'Phân loại:', 'Thời gian:', 'Thời gian ghi nhận:', 'URL đọc:',
+            'URL:', 'Link chương:', 'Link truyện:', 'Lý do:', 'Gợi ý:'
+        )
+
+        # 1. Format Mới: Truyen_Gop.txt
+        gop_path = os.path.join(directory, "Truyen_Gop.txt")
+        if os.path.exists(gop_path):
+            try:
+                with open(gop_path, 'r', encoding='utf-8', errors='ignore') as f:
+                    content = f.read()
+                chunks = re.split(r'(?=(?:^|\n)#ch:\s*)', content)
+                for chunk in chunks:
+                    chunk_s = chunk.strip()
+                    if not chunk_s or not chunk_s.startswith('#ch:'):
+                        continue
+                    m_ch = re.search(r'#ch:\s*(?:Chương|Chapter|Thứ|Thu)?\s*(\d+)', chunk_s, re.IGNORECASE)
+                    chap_num = int(m_ch.group(1)) if m_ch else None
+
+                    m_title = re.search(r'#ch:\s*([^\r\n]+)', chunk_s)
+                    title = m_title.group(1).strip() if m_title else (f"Chương {chap_num}" if chap_num else "")
+
+                    is_err = False
+                    reason = ""
+                    for tag in error_tags:
+                        if tag in chunk_s:
+                            is_err = True
+                            reason = tag
+                            break
+
+                    if not is_err:
+                        lines = [l.strip() for l in chunk_s.splitlines() if l.strip() and not l.strip().startswith(meta_prefixes)]
+                        body_len = sum(len(l) for l in lines)
+                        if body_len < 60 and not any(kw in title.lower() for kw in ['thông báo', 'tranh minh họa', 'minh họa', 'ảnh']):
+                            is_err = True
+                            reason = "Nội dung quá ngắn / rỗng (< 60 ký tự)"
+
+                    if chap_num is not None:
+                        found_chap_nums.add(chap_num)
+                        if chap_num > max_chap:
+                            max_chap = chap_num
+
+                    if is_err and chap_num is not None:
+                        c_url, n_url = _extract_urls_from_chunk(chunk_s)
+                        results.append({
+                            'chap_num': chap_num,
+                            'title': title,
+                            'file': "Truyen_Gop.txt",
+                            'reason': reason,
+                            'type': 'marked',
+                            'url': c_url,
+                            'novel_url': n_url
+                        })
+
+                for c in range(1, max_chap + 1):
+                    if c not in found_chap_nums:
+                        results.append({
+                            'chap_num': c,
+                            'title': f"Chương {c}",
+                            'file': "Truyen_Gop.txt",
+                            'reason': "Khuyết số chương trong Truyen_Gop.txt (Bị ngắt quãng)",
+                            'type': 'gap',
+                            'url': '',
+                            'novel_url': ''
+                        })
+                results.sort(key=lambda x: x['chap_num'])
+                return results
+            except Exception as e:
+                if hasattr(self, 'log'):
+                    self.log(f"⚠️ Lỗi quét Truyen_Gop.txt: {e}")
+
+        # 2. Format Cũ: chX-chY.txt
+        try:
+            all_txt = [f for f in os.listdir(directory) if f.endswith('.txt') and not f.startswith('.') and f != 'Truyen_Gop.txt']
+        except Exception:
+            all_txt = []
+
+        def file_sort_key(fn):
+            m = re.search(r'ch(\d+)-ch(\d+)', fn)
+            return (int(m.group(1)), int(m.group(2))) if m else (999999, 999999)
+
+        all_txt.sort(key=file_sort_key)
+        delim_pattern = re.compile(r'^[ \t]*-{25,}[ \t]*$', re.MULTILINE)
+
+        for fn in all_txt:
+            fpath = os.path.join(directory, fn)
+            try:
+                with open(fpath, 'r', encoding='utf-8', errors='ignore') as fl:
+                    full_text = fl.read()
+            except Exception:
+                continue
+
+            matches = list(delim_pattern.finditer(full_text))
+            chunks = []
+            last_idx = 0
+            for m in matches:
+                seg = full_text[last_idx:m.start()].strip()
+                if seg: chunks.append(seg)
+                last_idx = m.end()
+            if last_idx < len(full_text):
+                seg = full_text[last_idx:].strip()
+                if seg: chunks.append(seg)
+
+            for chunk in chunks:
+                chap_num = None
+                m_sc = re.search(r'Số chương(?:\s*liên\s*tục)?:\s*(\d+)', chunk)
+                if m_sc:
+                    chap_num = int(m_sc.group(1))
+                else:
+                    m_c = re.search(r'(?:^|\n)(?:Chương|Chapter|Thứ|Thu)\s*0*(\d+)', chunk, re.IGNORECASE)
+                    if m_c:
+                        chap_num = int(m_c.group(1))
+
+                m_title = re.search(r'^Tiêu đề:\s*([^\r\n]+)', chunk, re.MULTILINE)
+                if m_title:
+                    title = m_title.group(1).strip()
+                else:
+                    lines = [l.strip() for l in chunk.splitlines() if l.strip() and not l.strip().startswith(('=', '-'))]
+                    title = lines[0] if lines else f"Chương {chap_num}"
+
+                is_err = False
+                reason = ""
+                for tag in error_tags:
+                    if tag in chunk:
+                        is_err = True
+                        reason = tag
+                        break
+
+                if not is_err:
+                    lines = [l.strip() for l in chunk.splitlines() if l.strip() and not l.strip().startswith(meta_prefixes)]
+                    body_len = sum(len(l) for l in lines)
+                    if body_len < 60 and not any(kw in title.lower() for kw in ['thông báo', 'tranh minh họa', 'minh họa', 'ảnh']):
+                        is_err = True
+                        reason = "Nội dung quá ngắn / rỗng (< 60 ký tự)"
+
+                if chap_num is not None:
+                    found_chap_nums.add(chap_num)
+                    if chap_num > max_chap:
+                        max_chap = chap_num
+
+                if is_err and chap_num is not None:
+                    c_url, n_url = _extract_urls_from_chunk(chunk)
+                    results.append({
+                        'chap_num': chap_num,
+                        'title': title,
+                        'file': fn,
+                        'reason': reason,
+                        'type': 'marked',
+                        'url': c_url,
+                        'novel_url': n_url
+                    })
+
+        # Quét gap (ngắt quãng / nhảy cóc) trong dải 1..max_chap
+        for c in range(1, max_chap + 1):
+            if c not in found_chap_nums:
+                g_start = ((c - 1) // 10) * 10 + 1
+                results.append({
+                    'chap_num': c,
+                    'title': f"Chương {c}",
+                    'file': f"ch{g_start}-ch*.txt",
+                    'reason': "Khuyết số chương trong chuỗi tuần tự (Chưa cào / Bị nhảy cóc)",
+                    'type': 'gap',
+                    'url': '',
+                    'novel_url': ''
+                })
+
+        results.sort(key=lambda x: x['chap_num'])
+        return results
+
+    def attach_url_to_chapter_marker(self, directory, chap_num, chap_url, out_format="Cũ", file_hint=None):
+        """Gắn bổ sung 'URL đọc: ...' vào thẻ đánh dấu chương lỗi nếu thẻ đó chưa có link chương."""
+        if not directory or not chap_url or not os.path.exists(directory):
+            return False
+        try:
+            chap_num = int(chap_num)
+            chap_url = str(chap_url).strip()
+            if not chap_url.startswith(("http://", "https://")):
+                return False
+
+            if "Mới" in out_format or os.path.exists(os.path.join(directory, "Truyen_Gop.txt")):
+                fpath = os.path.join(directory, "Truyen_Gop.txt")
+                if not os.path.exists(fpath):
+                    return False
+                with open(fpath, 'r', encoding='utf-8', errors='ignore') as f:
+                    full_text = f.read()
+                pattern = rf'(?:^|\n)(#ch:\s*(?:Chương|Chapter|Thứ|Thu)?\s*0*{chap_num}\b[^\n]*\n[\s\S]*?)(?=(?:\n#ch:|\Z))'
+                match = re.search(pattern, full_text, re.IGNORECASE)
+                if not match:
+                    return False
+                block = match.group(1)
+                if "[ĐÁNH DẤU CHƯƠNG:" not in block:
+                    return False
+                if re.search(r'^URL đọc:\s*https?://', block, re.MULTILINE | re.IGNORECASE):
+                    return False
+                if re.search(r'^URL đọc:.*$', block, re.MULTILINE):
+                    new_block = re.sub(r'^URL đọc:.*$', f"URL đọc: {chap_url}", block, count=1, flags=re.MULTILINE)
+                else:
+                    new_block = re.sub(r'^(Lý do:[^\n]*\n)', rf'\1URL đọc: {chap_url}\n', block, count=1, flags=re.MULTILINE)
+                    if new_block == block:
+                        new_block = re.sub(r'^(Số chương:[^\n]*\n)', rf'\1URL đọc: {chap_url}\n', block, count=1, flags=re.MULTILINE)
+                if new_block != block:
+                    start, end = match.span(1)
+                    with open(fpath, 'w', encoding='utf-8') as f:
+                        f.write(full_text[:start] + new_block + full_text[end:])
+                    return True
+                return False
+
+            candidates = []
+            if file_hint and '*' not in str(file_hint):
+                hp = os.path.join(directory, str(file_hint))
+                if os.path.exists(hp):
+                    candidates.append(hp)
+            group_start = ((chap_num - 1) // 10) * 10 + 1 if chap_num > 0 else 0
+            for pat in [os.path.join(directory, f"ch{group_start}-ch*.txt"), os.path.join(directory, "ch1-ch*.txt")]:
+                for fp in glob.glob(pat):
+                    if fp not in candidates:
+                        candidates.append(fp)
+
+            delim_line = "\n\n--------------------------------------------------\n\n"
+            delim = re.compile(r'^[ \t]*-{25,}[ \t]*$', re.MULTILINE)
+            for fp in candidates:
+                with open(fp, 'r', encoding='utf-8', errors='ignore') as f:
+                    full_text = f.read()
+                matches = list(delim.finditer(full_text))
+                raw_chunks = []
+                last_idx = 0
+                for m in matches:
+                    seg = full_text[last_idx:m.start()].strip()
+                    if seg: raw_chunks.append(seg)
+                    last_idx = m.end()
+                if last_idx < len(full_text):
+                    seg = full_text[last_idx:].strip()
+                    if seg: raw_chunks.append(seg)
+
+                modified = False
+                for idx, chk in enumerate(raw_chunks):
+                    m_sc = re.search(r'Số chương(?:\s*liên\s*tục)?:\s*(\d+)', chk)
+                    c_num = int(m_sc.group(1)) if m_sc else None
+                    if c_num == chap_num and "[ĐÁNH DẤU CHƯƠNG:" in chk:
+                        if re.search(r'^URL đọc:\s*https?://', chk, re.MULTILINE | re.IGNORECASE):
+                            return False
+                        if re.search(r'^URL đọc:.*$', chk, re.MULTILINE):
+                            new_chk = re.sub(r'^URL đọc:.*$', f"URL đọc: {chap_url}", chk, count=1, flags=re.MULTILINE)
+                        else:
+                            new_chk = re.sub(r'^(Lý do:[^\n]*\n)', rf'\1URL đọc: {chap_url}\n', chk, count=1, flags=re.MULTILINE)
+                            if new_chk == chk:
+                                new_chk = re.sub(r'^(Số chương:[^\n]*\n)', rf'\1URL đọc: {chap_url}\n', chk, count=1, flags=re.MULTILINE)
+                        if new_chk != chk:
+                            raw_chunks[idx] = new_chk
+                            modified = True
+                        break
+                if modified:
+                    with open(fp, 'w', encoding='utf-8') as f:
+                        f.write(delim_line.join(raw_chunks) + delim_line)
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def update_or_replace_chapter_in_file(self, directory, chap_num, title_text, content, out_format="Cũ", add_title=True, file_hint=None):
+        """
+        Thay thế slot chương bị lỗi/đánh dấu hoặc chèn chương bị khuyết vào đúng file txt hiện có
+        mà TUYỆT ĐỐI KHÔNG làm mất hoặc ghi đè các chương khác trong file.
+        """
+        try:
+            chap_num = int(chap_num)
+            clean_content = content.strip()
+            title_block = f"{title_text}\n\n" if add_title else ""
+            delim_line = "\n\n--------------------------------------------------\n\n"
+
+            # 1. Format Mới (Truyen_Gop.txt)
+            if "Mới" in out_format or os.path.exists(os.path.join(directory, "Truyen_Gop.txt")):
+                filepath = os.path.join(directory, "Truyen_Gop.txt")
+                if not os.path.exists(filepath):
+                    with open(filepath, 'w', encoding='utf-8') as f:
+                        f.write(f"#vol: Tập 1\n#ch: {title_text}\n{clean_content}\n\n")
+                    return "Truyen_Gop.txt"
+
+                with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+                    full_text = f.read()
+
+                pattern = rf'(?:^|\n)(#ch:\s*(?:Chương|Chapter|Thứ|Thu)?\s*0*{chap_num}\b[^\n]*\n[\s\S]*?)(?=(?:\n#ch:|\Z))'
+                match = re.search(pattern, full_text, re.IGNORECASE)
+
+                if match:
+                    start, end = match.span(1)
+                    updated_text = full_text[:start] + f"#ch: {title_text}\n{clean_content}\n\n" + full_text[end:]
+                else:
+                    chunks = re.split(r'(?=(?:^|\n)#ch:\s*)', full_text)
+                    inserted = False
+                    for idx, chk in enumerate(chunks):
+                        m = re.search(r'#ch:\s*(?:Chương|Chapter|Thứ|Thu)?\s*0*(\d+)', chk, re.IGNORECASE)
+                        if m and int(m.group(1)) > chap_num:
+                            chunks.insert(idx, f"#ch: {title_text}\n{clean_content}\n\n")
+                            inserted = True
+                            break
+                    if not inserted:
+                        chunks.append(f"#ch: {title_text}\n{clean_content}\n\n")
+                    updated_text = "".join(chunks)
+
+                with open(filepath, 'w', encoding='utf-8') as f:
+                    f.write(updated_text)
+                return "Truyen_Gop.txt"
+
+            # 2. Format Cũ: chX-chY.txt
+            group_start = ((chap_num - 1) // 10) * 10 + 1 if chap_num > 0 else 1
+            pattern = os.path.join(directory, f"ch{group_start}-ch*.txt")
+            matching_files = [f for f in glob.glob(pattern) if not re.search(r'-p\d+\.txt$', f, re.IGNORECASE)]
+
+            target_filepath = None
+            if file_hint and '*' not in str(file_hint):
+                hint_path = os.path.join(directory, str(file_hint))
+                if os.path.exists(hint_path):
+                    target_filepath = hint_path
+            if not target_filepath and matching_files:
+                target_filepath = matching_files[0]
+            if not target_filepath:
+                if chap_num == 0 and os.path.exists(os.path.join(directory, "ch0-ch0.txt")):
+                    target_filepath = os.path.join(directory, "ch0-ch0.txt")
+                else:
+                    target_filepath = os.path.join(directory, f"ch{group_start}-ch{chap_num}.txt")
+
+            new_chunk_body = f"{title_block}{clean_content}"
+
+            if not os.path.exists(target_filepath):
+                with open(target_filepath, 'w', encoding='utf-8') as f:
+                    f.write(new_chunk_body + delim_line)
+                return os.path.basename(target_filepath)
+
+            with open(target_filepath, 'r', encoding='utf-8', errors='ignore') as f:
+                full_text = f.read()
+
+            delim = re.compile(r'^[ \t]*-{25,}[ \t]*$', re.MULTILINE)
+            matches = list(delim.finditer(full_text))
+            raw_chunks = []
+            last_idx = 0
+            for m in matches:
+                seg = full_text[last_idx:m.start()].strip()
+                if seg: raw_chunks.append(seg)
+                last_idx = m.end()
+            if last_idx < len(full_text):
+                seg = full_text[last_idx:].strip()
+                if seg: raw_chunks.append(seg)
+
+            chunk_items = []
+            for chk in raw_chunks:
+                m_sc = re.search(r'Số chương(?:\s*liên\s*tục)?:\s*(\d+)', chk)
+                c_num = int(m_sc.group(1)) if m_sc else None
+                if c_num is None:
+                    m_c = re.search(r'(?:^|\n)(?:#ch:\s*)?(?:Chương|Chapter|Thứ|Thu)\s*0*(\d+)', chk, re.IGNORECASE)
+                    if m_c: c_num = int(m_c.group(1))
+                chunk_items.append((c_num, chk))
+
+            found_idx = None
+            for idx, (c_num, chk) in enumerate(chunk_items):
+                if c_num == chap_num:
+                    found_idx = idx
+                    break
+
+            if found_idx is not None:
+                chunk_items[found_idx] = (chap_num, new_chunk_body)
+            else:
+                inserted = False
+                for idx, (c_num, chk) in enumerate(chunk_items):
+                    if c_num is not None and c_num > chap_num:
+                        chunk_items.insert(idx, (chap_num, new_chunk_body))
+                        inserted = True
+                        break
+                if not inserted:
+                    chunk_items.append((chap_num, new_chunk_body))
+
+            final_chunks = [chk for (c_num, chk) in chunk_items]
+            final_text = delim_line.join(final_chunks) + delim_line
+
+            with open(target_filepath, 'w', encoding='utf-8') as f:
+                f.write(final_text)
+
+            valid_nums = [c_num for (c_num, _) in chunk_items if c_num is not None]
+            max_in_file = max(valid_nums) if valid_nums else chap_num
+            cur_bname = os.path.basename(target_filepath)
+            expected_bname = f"ch{group_start}-ch{max_in_file}.txt"
+            if chap_num > 0 and re.match(r'^ch\d+-ch\d+\.txt$', cur_bname, re.IGNORECASE) and cur_bname != expected_bname and cur_bname != "ch0-ch0.txt":
+                new_filepath = os.path.join(directory, expected_bname)
+                try:
+                    os.replace(target_filepath, new_filepath)
+                    target_filepath = new_filepath
+                except Exception:
+                    pass
+
+            return os.path.basename(target_filepath)
+        except Exception as e:
+            if hasattr(self, 'log'):
+                self.log(f"   ❌ Lỗi cập nhật chương {chap_num} vào file: {e}")
+            return None
+
+
+
+
+# =====================================================================
+# MODULE: tientrinh/dieuhuongchuong.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Mixin điều hướng, duyệt chương, phân tích trạng thái DOM và TOC SangTacViet.
+"""
+
+import re
+import os
+import time
+import threading
+import urllib.parse
+import winsound
+from PyQt6.QtCore import Qt, QTimer
+
+
+
+class STVNavigatorMixin:
+    """Mixin cung cấp logic điều hướng chương, quản lý tab/alert, kiểm tra DOM, và xử lý canonical TOC."""
 
     def play_alert_sound(self):
         try:
-            import winsound
             winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
         except Exception:
             pass
@@ -3675,7 +4321,6 @@ class TruyenScraperApp(QMainWindow):
         1. Ưu tiên số 1: <span id="noofchapter"> (VD: <span id="noofchapter">75</span> chương)
         2. Ưu tiên số 2: Thẻ nguồn active (.rd-tag có style chứa #eeeeee hoặc class active: 'sfacg 75 chương')
         3. Ưu tiên số 3: Quét các thẻ .rd-tag chứa '\d+ chương'
-        Tuyệt đối không lấy từ <title> vì tiêu đề web thường ghi tổng số chương ảo của tác giả bên Trung Quốc (VD: 1146 chương trong khi nguồn STV chỉ có 75 chương khả dụng).
         """
         try:
             val = driver.execute_script(r'''
@@ -3705,7 +4350,6 @@ class TruyenScraperApp(QMainWindow):
     def check_and_close_extra_tabs(self, driver):
         """
         Kiểm tra xem trình duyệt có tự động mở thêm tab mới (popup, napsf.php, tab nạp tiền, quảng cáo...) hay không.
-        Yêu cầu người dùng: Khi phát hiện mở tab mới tự động khi đang tải chương, kiểm tra tắt tab và dừng cào luôn.
         Trả về: (has_new_tab, closed_tabs_list, is_paywall)
         """
         try:
@@ -3716,7 +4360,6 @@ class TruyenScraperApp(QMainWindow):
         if len(handles) <= 1:
             return False, [], False
 
-        # Xác định tab chính (ưu tiên tab đọc truyện hoặc tab đã lưu)
         main_handle = getattr(self, "main_window_handle", None)
         if not main_handle or main_handle not in handles:
             main_handle = None
@@ -3756,11 +4399,9 @@ class TruyenScraperApp(QMainWindow):
                     is_paywall = True
 
                 # Nhận diện tab trang chủ / tab trắng nội bộ của trình duyệt (Edge New Tab, MSN, about:blank...)
-                is_internal = (
-                    any(kw in u_lower for kw in [
-                        'ntp.msn.com', 'edge://newtab', 'chrome://newtab', 'about:blank', 'data:,', 'edge://', 'chrome://'
-                    ]) or (tab_url == '' and t_lower in ['new tab', 'tab mới', 'about:blank', ''])
-                ) and not any(kw in u_lower for kw in ['sangtacviet', '/truyen/', '/ttruyen/'])
+                is_internal = any(kw in u_lower for kw in [
+                    'ntp.msn.com', 'edge://newtab', 'chrome://newtab', 'about:blank', 'edge://', 'chrome://'
+                ]) and not any(kw in u_lower for kw in ['sangtacviet', '/truyen/', '/ttruyen/'])
 
                 closed_tabs.append({
                     "url": tab_url,
@@ -3774,7 +4415,6 @@ class TruyenScraperApp(QMainWindow):
                 except Exception:
                     pass
 
-        # Chuyển tiêu điểm trở lại tab chính
         try:
             driver.switch_to.window(main_handle)
         except Exception:
@@ -3788,10 +4428,7 @@ class TruyenScraperApp(QMainWindow):
         if is_paywall:
             self._paywall_detected = True
         else:
-            if any(not t.get('is_internal') for t in closed_tabs):
-                self._extra_tab_closed = True
-            else:
-                self._extra_tab_closed = False
+            self._extra_tab_closed = True
 
         return True, closed_tabs, is_paywall
 
@@ -3799,15 +4436,10 @@ class TruyenScraperApp(QMainWindow):
         """
         Kiểm tra và tự động đóng hộp thoại alert() của trình duyệt,
         đồng thời kiểm tra và tắt các tab mới tự động mở nếu có.
-        Trên trang đọc truyện SangTacViet, bất kỳ alert() nào xuất hiện đều là thông báo lỗi / chặn đọc
-        (ví dụ: 'Nội dung chương này có chứa từ ngữ nhạy cảm...', 'Tải chương thất bại...', 'Chương bị khóa...', 'SFPoint không đủ...').
-        Trả về (alert_text, is_fail_alert)
         """
-        # Kiểm tra đóng tab mới nếu có mở ra song song với alert
         has_tab, closed_tabs, is_pw = self.check_and_close_extra_tabs(driver)
         if has_tab:
-            if any(not t.get('is_internal') for t in closed_tabs):
-                self._extra_tab_closed = True
+            self._extra_tab_closed = True
             if is_pw:
                 self._paywall_detected = True
 
@@ -3815,7 +4447,6 @@ class TruyenScraperApp(QMainWindow):
             alert = driver.switch_to.alert
             alert_text = (alert.text or '').strip()
             alert.accept()
-            # Bất kỳ popup alert nào trên trang đọc STV đều là thông báo lỗi/chặn đọc
             is_fail = bool(alert_text)
             if alert_text:
                 a_lower = alert_text.lower()
@@ -3824,7 +4455,7 @@ class TruyenScraperApp(QMainWindow):
             return alert_text, is_fail
         except Exception:
             pass
-        # Kiểm tra thêm alert được ghi nhận qua CDP interceptor nếu switch_to.alert chưa bắt được
+
         try:
             intercepted = driver.execute_script("let s = window.lastAlertMsg || ''; window.lastAlertMsg = ''; return s;")
             if intercepted:
@@ -3836,14 +4467,13 @@ class TruyenScraperApp(QMainWindow):
             pass
         return None, False
 
-    def get_stv_chapter_status(self, driver, current_chap=None):
+    def get_stv_chapter_status(self, driver, current_chap=None, expected_canon_idx=None):
         """
         Phân tích chính xác trạng thái DOM của trang đọc SangTacViet:
         - ready: True/False
         - status: 'ready', 'captcha', 'error_4002', 'stv_load_failed', 'paywall', 'extra_tab_opened', 'loading', 'stale', 'too_short', 'not_loaded', 'error'
         - reason: Mô tả chi tiết lý do (phục vụ log và chẩn đoán chính xác)
         """
-        # 0. Kiểm tra và xử lý đóng tab mới tự động nếu phát sinh
         has_new_tab, closed_tabs, is_pw = self.check_and_close_extra_tabs(driver)
         if has_new_tab:
             detail_tabs = ", ".join(f"'{t['title']}' ({t['url']})" for t in closed_tabs if t.get('url') or t.get('title'))
@@ -3857,14 +4487,9 @@ class TruyenScraperApp(QMainWindow):
                     "is_paywall": True
                 }
             else:
-                external_tabs = [t for t in closed_tabs if not t.get('is_internal')]
-                if external_tabs:
-                    ext_detail = ", ".join(f"'{t['title']}' ({t['url']})" for t in external_tabs if t.get('url') or t.get('title'))
-                    self.log(f"   ℹ️ Đã tự động đóng tab phụ/quảng cáo: {ext_detail}")
-                else:
-                    self._extra_tab_closed = False
+                self._extra_tab_closed = False
+                self.log(f"   ℹ️ Đã tự động đóng tab phụ/quảng cáo: {detail_tabs}")
 
-        # 0.1. Tự động kiểm tra và đóng popup alert() của trình duyệt nếu có
         alert_text, is_fail = self.check_and_dismiss_stv_alert(driver)
         if getattr(self, '_paywall_detected', False):
             return {
@@ -3894,10 +4519,13 @@ class TruyenScraperApp(QMainWindow):
                 let text = box ? (box.innerText || box.textContent || '').trim() : '';
                 let lower = text.toLowerCase();
 
-                // 0. KIỂM TRA ALERT INTERCEPTOR (TRÁNH BỊ ẢNH HƯỞNG BỞI POPUP LỖI 4002/CAPTCHA/SFPOINT)
+                // 0. KIỂM TRA ALERT INTERCEPTOR
                 let alertMsg = (window.lastAlertMsg || '').toLowerCase();
                 if (alertMsg.includes('sfpoint') || alertMsg.includes('napsf') || alertMsg.includes('mua chương') || (alertMsg.includes('không đủ') && alertMsg.includes('nạp'))) {
                     return {ready: false, status: 'paywall', reason: 'Chương VIP yêu cầu nạp SFPoint / mua chương: ' + (window.lastAlertMsg || ''), title: title, text: text};
+                }
+                if (alertMsg.includes('bị khóa') || alertMsg.includes('đã khóa') || alertMsg.includes('锁定') || alertMsg.includes('屏蔽')) {
+                    return {ready: false, status: 'stv_load_failed', is_permanent: true, reason: 'Chương này đã bị khóa trên nguồn: ' + (window.lastAlertMsg || ''), title: title, text: text};
                 }
                 if (alertMsg.includes('4002') || alertMsg.includes('quá tải') || alertMsg.includes('vui lòng thử lại sau')) {
                     return {ready: false, status: 'error_4002', reason: 'Máy chủ phản hồi mã lỗi 4002 / Quá tải', title: title, text: text};
@@ -3906,7 +4534,7 @@ class TruyenScraperApp(QMainWindow):
                     return {ready: false, status: 'captcha', reason: 'Phát hiện yêu cầu xác thực Captcha trên trang', title: title, text: text};
                 }
 
-                // 1. KIỂM TRA CAPTCHA TOÀN DIỆN THEO BÁO CÁO SANGTACVIET (PHẦN 6) - ƯU TIÊN KIỂM TRA TRƯỚC
+                // 1. KIỂM TRA CAPTCHA
                 let captchaSelector = '.captcha-window, #captchadiv, .captcha-container, [id*="captcha-modal"], [class*="captcha-modal"], .captcha-provider, img.captcha-image, textarea.captcha-input, input.captcha-input, button.captcha-button, iframe[src*="turnstile"], iframe[src*="challenges"], .cf-turnstile, div[class*="turnstile"]';
                 let captchaNodes = document.querySelectorAll(captchaSelector);
                 for (let cn of captchaNodes) {
@@ -3928,10 +4556,7 @@ class TruyenScraperApp(QMainWindow):
                 }
 
                 // 2. KIỂM TRA LỖI NỘI DUNG NHẠY CẢM / BỊ KHÓA / TẢI THẤT BẠI
-                // QUAN TRỌNG: Chỉ kiểm tra lỗi khi text.length < 250 (thông báo lỗi máy chủ/khóa nội dung của STV luôn ngắn, thường < 100 ký tự).
-                // Nếu text.length >= 250, đây là nội dung truyện thực sự, KHÔNG được nhận nhầm từ 'nhạy cảm' trong truyện thành lỗi!
                 if (text.length < 250) {
-                    // Kiểm tra CHƯƠNG VIP KHÓA / NẠP SFPOINT
                     if (lower.includes('sfpoint') || lower.includes('napsf') || (lower.includes('không đủ') && lower.includes('mua chương')) || (lower.includes('tài khoản không đủ') && lower.includes('nạp'))) {
                         return {ready: false, status: 'paywall', reason: 'Nội dung yêu cầu nạp SFPoint để mở khóa chương', title: title, text: text};
                     }
@@ -3944,9 +4569,43 @@ class TruyenScraperApp(QMainWindow):
                         return {ready: false, status: 'stv_load_failed', reason: 'Nội dung có từ ngữ nhạy cảm, đang chờ tác giả chỉnh sửa lại', title: title, text: text};
                     }
 
-                    let isLocked = lower.includes('chương này đã bị khóa') || lower.includes('chương bị khóa');
+                    let isLocked = lower.includes('chương này đã bị khóa') ||
+                                   lower.includes('chương bị khóa') ||
+                                   lower.includes('chương đã bị khóa') ||
+                                   lower.includes('nội dung bị khóa') ||
+                                   lower.includes('nội dung đã bị khóa') ||
+                                   lower.includes('đang bị khóa') ||
+                                   lower.includes('tạm thời bị khóa') ||
+                                   lower.includes('bị khóa bởi') ||
+                                   lower.includes('chương bị ẩn') ||
+                                   lower.includes('chương này đã bị ẩn') ||
+                                   lower.includes('nội dung đã bị ẩn') ||
+                                   lower.includes('chờ kiểm duyệt') ||
+                                   lower.includes('đang kiểm duyệt') ||
+                                   lower.includes('chờ xét duyệt') ||
+                                   lower.includes('đang xét duyệt') ||
+                                   lower.includes('chương vip chưa mở') ||
+                                   lower.includes('chương vip chưa được mở khóa') ||
+                                   lower.includes('章节已锁定') ||
+                                   lower.includes('该章节已被锁定') ||
+                                   lower.includes('章节被锁定') ||
+                                   lower.includes('章节锁定') ||
+                                   lower.includes('内容已锁定') ||
+                                   lower.includes('本章已锁定') ||
+                                   lower.includes('章节审核中') ||
+                                   lower.includes('内容审核中') ||
+                                   lower.includes('该章节未通过审核') ||
+                                   lower.includes('已被屏蔽') ||
+                                   lower.includes('章节已屏蔽');
                     if (isLocked) {
-                        return {ready: false, status: 'stv_load_failed', is_permanent: true, reason: 'Chương này đã bị khóa bởi tác giả hoặc nhà phát hành', title: title, text: text};
+                        return {ready: false, status: 'stv_load_failed', is_permanent: true, reason: 'Chương này đã bị khóa bởi tác giả hoặc nhà phát hành (Ciweimao/Nguồn)', title: title, text: text};
+                    }
+
+                    // Đặc thù Ciweimao / nguồn VIP: nội dung ngắn kèm thông báo chương VIP chưa mở khóa
+                    let hasVipNotice = (lower.includes('chương vip') || lower.includes('đây là chương vip') || lower.includes('nội dung vip')) &&
+                                       (lower.includes('mở khóa') || lower.includes('đăng nhập') || lower.includes('chưa mua') || lower.includes('trả phí'));
+                    if (hasVipNotice) {
+                        return {ready: false, status: 'stv_load_failed', is_permanent: true, reason: 'Chương VIP bị khóa / chưa được mở khóa trên nguồn', title: title, text: text};
                     }
 
                     let isDeletedOrNonexistent = lower.includes('nội dung đã bị xóa') || lower.includes('chương không tồn tại') || lower.includes('chương này chưa ra');
@@ -3961,7 +4620,6 @@ class TruyenScraperApp(QMainWindow):
                         return {ready: false, status: 'stv_load_failed', can_rescan: true, reason: 'Máy chủ STV báo: Tải chương thất bại (thử rescan)', title: title, text: text};
                     }
 
-                    // Kiểm tra LỖI MÁY CHỦ 4002 / QUÁ TẢI
                     if (lower.includes('không cần báo lỗi này') || 
                         lower.includes('máy chủ tự khắc phục') || 
                         lower.includes('4002') || 
@@ -3970,27 +4628,47 @@ class TruyenScraperApp(QMainWindow):
                         return {ready: false, status: 'error_4002', reason: 'Máy chủ phản hồi mã lỗi 4002 / Quá tải', title: title, text: text};
                     }
 
-                    // Kiểm tra CHỜ NẠP HOẶC CLICK NẠP
                     if (lower.includes('đang tải nội dung') || lower.includes('nhấp vào để tải chương')) {
                         return {ready: false, status: 'loading', reason: 'Đang tải nội dung / Chờ click nạp', title: title, text: text};
                     }
                 }
 
-                // 3. Kiểm tra Tiêu Đề Chương
+                // 3. Kiểm tra Tiêu Đề Chương & phản hồi readchapter / loginmodal (Ciweimao VIP/Khóa)
                 let isTitlePlaceholder = !title || title === '_' || title === '-' || title === '...' || title.toLowerCase().includes('đang tải');
-                if (isTitlePlaceholder) {
-                    // Nếu tiêu đề chưa tải nhưng văn bản truyện đã tải đầy đủ (>= 80 ký tự), không coi là loading
-                    if (text.length < 80) {
-                        return {ready: false, status: 'loading', reason: 'Tiêu đề đang nạp (_/...)', title: title, text: ''};
+                if (isTitlePlaceholder && text.length < 80) {
+                    let lr = window.__stvLastReadResp;
+                    if (lr && lr.code && lr.code !== '0') {
+                        let c = String(lr.code);
+                        let msg = (lr.err || lr.info || '').trim();
+                        let msgLow = msg.toLowerCase();
+                        if (c === '21') {
+                            return {ready: false, status: 'captcha', reason: 'Máy chủ yêu cầu Captcha (code 21)', title: title, text: text};
+                        }
+                        if (c === '4002') {
+                            return {ready: false, status: 'error_4002', reason: 'Máy chủ quá tải (code 4002)', title: title, text: text};
+                        }
+                        if (msgLow.includes('sfpoint') || msgLow.includes('napsf') || (msgLow.includes('không đủ') && msgLow.includes('nạp'))) {
+                            return {ready: false, status: 'paywall', reason: 'Chương VIP yêu cầu nạp SFPoint: ' + msg, title: title, text: text};
+                        }
+                        if (c === '12' || c === '13' || c === '5' || c === '15' || c === '18' || c === '19') {
+                            return {ready: false, status: 'stv_load_failed', is_permanent: true, reason: 'Chương VIP/Khóa trên nguồn (Mã ' + c + (msg ? ': ' + msg : ' - Yêu cầu đăng nhập / chưa mở khóa') + ')', title: title, text: text};
+                        }
                     }
+                    let loginModal = document.getElementById('loginmodal');
+                    if (loginModal) {
+                        let lmStyle = window.getComputedStyle(loginModal);
+                        if (loginModal.classList.contains('show') || (lmStyle.display !== 'none' && lmStyle.visibility !== 'hidden')) {
+                            return {ready: false, status: 'stv_load_failed', is_permanent: true, reason: 'Chương VIP yêu cầu đăng nhập / chưa được mở khóa trên nguồn (Ciweimao/STV)', title: title, text: text};
+                        }
+                    }
+                    return {ready: false, status: 'loading', reason: 'Tiêu đề đang nạp (_/...)', title: title, text: ''};
                 }
 
                 if (!container) {
                     return {ready: false, status: 'not_loaded', reason: 'Chưa có khung content-container', title: title, text: ''};
                 }
 
-                // 4. KIỂM TRA TRẠNG THÁI NỘI DUNG (KHÁCH QUAN THEO CẤU TRÚC DOM, KHÔNG PHỤ THUỘC TÊN CHƯƠNG)
-                // Trường hợp A: Chương có hình ảnh (tranh minh họa, truyện tranh comic, sketch) -> Sẵn sàng ngay!
+                // 4. KIỂM TRA TRẠNG THÁI NỘI DUNG
                 let hasImg = !!(container && (container.querySelector('img') || container.querySelector('.comicpage')));
                 if (hasImg) {
                     let curCid = (window.currentid || '').toString();
@@ -4007,13 +4685,10 @@ class TruyenScraperApp(QMainWindow):
                     };
                 }
 
-                // Trường hợp B: Chương văn bản thuần
-                // Chỉ coi là quá ngắn khi text rỗng hoặc dưới 15 ký tự (chưa nạp nội dung thực sự)
                 if (text.length < 15) {
                     return {ready: false, status: 'too_short', reason: `Nội dung quá ngắn (${text.length} ký tự)`, title: title, text: text, has_img: false};
                 }
 
-                // Tiêu đề đã nạp, không spinner, không loading, không captcha, có văn bản >= 15 ký tự -> SẴN SÀNG!
                 let curCid = (window.currentid || '').toString();
                 return {
                     ready: true, 
@@ -4045,7 +4720,6 @@ class TruyenScraperApp(QMainWindow):
                     return {"ready": False, "status": "stv_load_failed", "reason": f"Web báo lỗi: {alert_text}", "alert_text": alert_text, "title": canon_title}
                 return {"ready": False, "status": "error", "reason": "Không lấy được phản hồi DOM"}
 
-            # Nếu DOM đã có nội dung truyện đầy đủ (>= 250 ký tự), ưu tiên nội dung truyện (bỏ qua alert phụ nếu có)
             if res.get('ready') and res.get('length', 0) >= 250:
                 pass
             elif alert_text and is_fail:
@@ -4064,32 +4738,29 @@ class TruyenScraperApp(QMainWindow):
                     return {"ready": False, "status": "paywall", "reason": f"Chương VIP yêu cầu nạp điểm/SFPoint ({alert_text})", "alert_text": alert_text, "title": canon_title, "is_paywall": True}
                 return {"ready": False, "status": "stv_load_failed", "reason": f"Web báo lỗi: {alert_text}", "alert_text": alert_text, "title": canon_title}
 
-            if res.get('status') == 'paywall':
+            if res.get('status') in ('paywall', 'stv_load_failed'):
                 raw_t = (res.get('title') or '').strip()
                 if not raw_t or raw_t in ['-', '_', '...']:
                     canon_list = getattr(self, 'stv_canonical_chapters', None)
-                    if canon_list and current_chap and 1 <= current_chap <= len(canon_list):
-                        res['title'] = (canon_list[current_chap - 1].get('title') or '').strip()
-                res['is_paywall'] = True
-                self._paywall_detected = True
-                return res
-
-            if res.get('status') == 'stv_load_failed':
-                raw_t = (res.get('title') or '').strip()
-                if not raw_t or raw_t in ['-', '_', '...']:
-                    canon_list = getattr(self, 'stv_canonical_chapters', None)
-                    if canon_list and current_chap and 1 <= current_chap <= len(canon_list):
-                        res['title'] = (canon_list[current_chap - 1].get('title') or '').strip()
+                    eff_idx = expected_canon_idx if expected_canon_idx is not None else getattr(self, 'canon_cursor_idx', -1)
+                    if canon_list and eff_idx is not None and 0 <= eff_idx < len(canon_list):
+                        res['title'] = (canon_list[eff_idx].get('title') or '').strip()
+                    elif canon_list and current_chap is not None:
+                        c_fallback = self.find_canonical_chapter(current_chap, prefer_unvisited=False)
+                        if c_fallback:
+                            res['title'] = (c_fallback.get('title') or '').strip()
+                if res.get('status') == 'paywall':
+                    res['is_paywall'] = True
+                    self._paywall_detected = True
                 return res
 
             if not res.get("ready"):
                 return res
 
-            # Kiểm tra chống Stale DOM (chỉ áp dụng khi chuyển sang chương MỚI hơn chương đã lưu thành công)
+            # Kiểm tra chống Stale DOM
             last_info = getattr(self, 'stv_last_read_info', None)
             if last_info:
                 last_chap_saved = last_info.get('chap_num')
-                # Nếu current_chap hiện tại TRÙNG với chương đã lưu thì KHÔNG coi là Stale DOM (vì đang đọc lại đúng chương đó)
                 if current_chap is None or last_chap_saved is None or current_chap != last_chap_saved:
                     cur_title = res.get('title', '').strip()
                     last_title = last_info.get('title', '').strip()
@@ -4098,46 +4769,48 @@ class TruyenScraperApp(QMainWindow):
                     cur_cid = str(res.get('cid', '') or '').strip()
                     last_cid = str(last_info.get('cid', '') or '').strip()
                     
-                    # 1. Trùng lặp nội dung thực sự (văn bản đầu chương hoàn toàn giống nhau)
                     is_same_sample = False
                     if cur_sample and last_sample and len(cur_sample) >= 50 and len(last_sample) >= 50:
                         min_len = min(len(cur_sample), len(last_sample), 100)
                         if cur_sample[:min_len] == last_sample[:min_len]:
                             is_same_sample = True
                     
-                    # 2. Tiêu đề trùng nhau
                     is_same_title = bool(cur_title and last_title and cur_title == last_title)
-                    
-                    # 3. CID trình duyệt vẫn là CID cũ
                     is_same_cid = bool(cur_cid and last_cid and cur_cid == last_cid)
+                    has_distinct_cids = bool(
+                        cur_cid and last_cid
+                        and cur_cid not in ('0', '1') and last_cid not in ('0', '1')
+                        and cur_cid != last_cid
+                    )
 
-                    # 4. Kiểm tra xem theo mục lục chuẩn (Canonical TOC) chương này có đúng là mang tiêu đề này không
                     is_expected_title = False
                     canon_list = getattr(self, 'stv_canonical_chapters', None)
-                    if canon_list and current_chap:
+                    eff_idx_stale = expected_canon_idx if expected_canon_idx is not None else getattr(self, 'canon_cursor_idx', -1)
+                    if canon_list and eff_idx_stale is not None and 0 <= eff_idx_stale < len(canon_list):
+                        exp_entry = canon_list[eff_idx_stale]
+                        exp_title = (exp_entry.get('title') or '').strip()
+                        if exp_title and (exp_title == cur_title or exp_title in cur_title or cur_title in exp_title):
+                            is_expected_title = True
+                    elif canon_list and current_chap:
                         exp_entry = self.find_canonical_chapter(current_chap)
                         if exp_entry:
                             exp_title = (exp_entry.get('title') or '').strip()
                             if exp_title and (exp_title == cur_title or exp_title in cur_title or cur_title in exp_title):
                                 is_expected_title = True
 
-                    # DOM CHỈ bị coi là Stale (chưa chuyển sang chương mới) khi:
-                    # - CID trình duyệt vẫn là CID cũ VÀ tiêu đề chưa phải tiêu đề mong đợi
-                    # - Hoặc tiêu đề trùng với chương trước VÀ không phải tiêu đề mong đợi
-                    # - Hoặc mẫu nội dung giống hệt chương trước VÀ tiêu đề cũng trùng với chương trước
-                    # (Nếu tiêu đề ĐÃ ĐỔI sang tiêu đề chương mới và khớp mục lục chuẩn -> KHÔNG ĐƯỢC coi là stale!)
                     is_stale = False
                     if is_same_cid and not is_expected_title:
                         is_stale = True
-                    elif is_same_title and not is_expected_title:
-                        is_stale = True
-                    elif is_same_sample and (is_same_title or is_same_cid or not is_expected_title):
-                        is_stale = True
+                    elif not has_distinct_cids:
+                        if is_same_title and not is_expected_title:
+                            is_stale = True
+                        elif is_same_sample and (is_same_title or is_same_cid or not is_expected_title):
+                            is_stale = True
 
                     if is_stale:
                         return {"ready": False, "status": "stale", "reason": f"Nội dung trùng lặp chương cũ ({cur_title})", "title": cur_title}
 
-            # 5. KIỂM TRA ĐÚNG CHƯƠNG CẦN CÀO (CHỐNG NHẢY CÓC / LỆCH CHƯƠNG / SAI NỘI DUNG)
+            # 5. KIỂM TRA ĐÚNG CHƯƠNG CẦN CÀO
             if current_chap is not None and current_chap >= 0:
                 cur_title = res.get('title', '').strip()
                 cur_cid = str(res.get('cid', '') or '').strip()
@@ -4150,19 +4823,19 @@ class TruyenScraperApp(QMainWindow):
                 org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
                 canon_list = getattr(self, 'stv_canonical_chapters', None)
 
-                if canon_list:
+                if canon_list and not getattr(self, '_active_lap_ho_chap', None):
                     visited_set = getattr(self, 'visited_cids', None) or set()
                     cur_canon_idx = -1
                     if cur_cid and cur_cid not in ['0', '1']:
                         cur_canon_idx = next((i for i, it in enumerate(canon_list) if str(it.get('cid', '')).strip() == cur_cid), -1)
 
-                    # 1. Nếu CID hiện tại đã cào rồi -> Báo Stale (DOM cũ chưa chuyển trang)
                     if cur_cid and cur_cid in visited_set:
                         return {
                             "ready": False,
                             "status": "stale",
                             "reason": f"Trang hiện tại mang CID cũ ({cur_cid}) đã cào trước đó",
-                            "title": cur_title
+                            "title": cur_title,
+                            "visited_cid": cur_cid
                         }
 
                     # Tự động nạp thêm mục lục nếu tiến trình cào vượt quá số chương trong cache cũ
@@ -4183,38 +4856,45 @@ class TruyenScraperApp(QMainWindow):
                         except Exception:
                             pass
 
-                    canon_target = self.find_canonical_chapter(current_chap)
-                    has_ch0 = (canon_list[0].get('chap_num') == 0) if len(canon_list) > 0 else False
-                    exp_idx = -1
-                    if canon_target and canon_target in canon_list:
-                        exp_idx = canon_list.index(canon_target)
-                    elif 0 <= (current_chap if has_ch0 else (current_chap - 1)) < len(canon_list):
-                        exp_idx = current_chap if has_ch0 else (current_chap - 1)
+                    eff_idx = expected_canon_idx if expected_canon_idx is not None else getattr(self, 'canon_cursor_idx', -1)
+                    if eff_idx is not None and 0 <= eff_idx < len(canon_list):
+                        exp_idx = eff_idx
+                    else:
+                        canon_target = self.find_canonical_chapter(current_chap)
+                        force_seq_st = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+                        has_ch0 = (canon_list[0].get('chap_num') == 0) and (not force_seq_st or getattr(self, '_has_ch0_on_disk', False)) if len(canon_list) > 0 else False
+                        exp_idx = -1
+                        if canon_target and canon_target in canon_list:
+                            exp_idx = canon_list.index(canon_target)
+                        elif 0 <= (current_chap if has_ch0 else (current_chap - 1)) < len(canon_list):
+                            exp_idx = current_chap if has_ch0 else (current_chap - 1)
 
                     first_unvisited_idx = next(
                         (i for i, it in enumerate(canon_list) 
                          if str(it.get('cid', '')).strip() and str(it.get('cid', '')).strip() not in ('0', '1') and str(it.get('cid', '')).strip() not in visited_set), 
                         -1
                     )
-                    target_idx = exp_idx if exp_idx != -1 else first_unvisited_idx
+                    # Ưu tiên first_unvisited_idx nếu có chương chưa cào nằm trước exp_idx để không nhảy cóc
+                    if first_unvisited_idx != -1 and (exp_idx == -1 or first_unvisited_idx < exp_idx):
+                        target_idx = first_unvisited_idx
+                    else:
+                        target_idx = exp_idx if exp_idx != -1 else first_unvisited_idx
 
-                    # 2. Đối soát vị trí chương theo mục lục chuẩn
                     if cur_canon_idx != -1 and target_idx != -1:
-                        if cur_canon_idx == target_idx or cur_canon_idx == exp_idx or cur_canon_idx == first_unvisited_idx:
-                            pass # Đúng chính xác 100% chương cần cào!
+                        if cur_canon_idx == target_idx or (first_unvisited_idx != -1 and cur_canon_idx == first_unvisited_idx):
+                            pass
                         elif cur_canon_idx < target_idx:
-                            # Nếu CID này đã cào trước đó -> DOM cũ chưa chuyển trang
                             if cur_cid and cur_cid in visited_set:
                                 return {
                                     "ready": False,
                                     "status": "stale",
                                     "reason": f"Trang hiện tại mang CID cũ ({cur_cid}) đã cào trước đó",
-                                    "title": cur_title
+                                    "title": cur_title,
+                                    "visited_cid": cur_cid
                                 }
                             else:
-                                pass # CID chưa từng cào (do truyện có chương trùng số/phụ lục) -> chương hợp lệ!
+                                pass
                         elif cur_canon_idx > target_idx:
-                            # Nhảy cóc bỏ qua ít nhất 1 chương chưa cào!
                             skipped_t = canon_list[target_idx].get('title', f'Chương #{target_idx + 1}')
                             return {
                                 "ready": False,
@@ -4225,10 +4905,10 @@ class TruyenScraperApp(QMainWindow):
                                 "expected_chap": target_idx + 1,
                                 "actual_chap": cur_canon_idx + 1,
                                 "expected_cid": str(canon_list[target_idx].get('cid', '') or ''),
+                                "expected_url": str(canon_list[target_idx].get('url', '') or ''),
                                 "actual_cid": cur_cid
                             }
                     elif cur_canon_idx == -1 and cur_title:
-                        # CID không khớp mục lục, đối soát tiêu đề DOM
                         dom_num = org.extract_main_number(cur_title)
                         exp_num = canon_target.get('chap_num') if canon_target else None
                         if exp_num is None and canon_target:
@@ -4259,7 +4939,6 @@ class TruyenScraperApp(QMainWindow):
                                         "actual_chap": dom_num
                                     }
                 else:
-                    # Khi không có mục lục chuẩn, đối soát số chương trích xuất từ DOM
                     dom_num = org.extract_main_number(cur_title)
                     force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
                     if not force_seq and dom_num is not None and current_chap > 0:
@@ -4288,15 +4967,18 @@ class TruyenScraperApp(QMainWindow):
             if alert_text:
                 canon_title = ""
                 canon_list = getattr(self, 'stv_canonical_chapters', None)
-                if canon_list and current_chap and 1 <= current_chap <= len(canon_list):
+                eff_idx_err = expected_canon_idx if expected_canon_idx is not None else getattr(self, 'canon_cursor_idx', -1)
+                if canon_list and eff_idx_err is not None and 0 <= eff_idx_err < len(canon_list):
+                    canon_title = (canon_list[eff_idx_err].get('title') or '').strip()
+                elif canon_list and current_chap and 1 <= current_chap <= len(canon_list):
                     canon_title = (canon_list[current_chap - 1].get('title') or '').strip()
                 return {"ready": False, "status": "stv_load_failed", "reason": f"Web báo: {alert_text}", "alert_text": alert_text, "title": canon_title}
             return {"ready": False, "status": "error", "reason": f"Lỗi JS: {e}"}
 
-    def is_stv_chapter_ready(self, driver, current_chap=None):
+    def is_stv_chapter_ready(self, driver, current_chap=None, expected_canon_idx=None):
         """Kiểm tra nội dung chương STV đã thực sự hiển thị đầy đủ và không bị Stale DOM (lặp chương cũ)."""
         try:
-            st = self.get_stv_chapter_status(driver, current_chap=current_chap)
+            st = self.get_stv_chapter_status(driver, current_chap=current_chap, expected_canon_idx=expected_canon_idx)
             return bool(st.get("ready", False))
         except Exception:
             return False
@@ -4332,7 +5014,7 @@ class TruyenScraperApp(QMainWindow):
                     let bid = window.bookid || '';
                     let cid = window.currentid || '';
                     if (!cid) {
-                        let m = window.location.pathname.match(/\/(\d+)\/?$/);
+                        let m = window.location.pathname.match(/\\/(\\d+)\\/?$/);
                         if (m) cid = m[1];
                     }
                     if (!host || !bid) {
@@ -4385,20 +5067,6 @@ class TruyenScraperApp(QMainWindow):
         if not toc_url:
             self.log(f"   ⚠️ Không xác định được URL Menu Mục Lục để quay về.")
             return False, driver.current_url
-
-        try:
-            self.log(f"   📑 Đang mở Menu Mục Lục ({toc_url}) để tìm và nạp lại Chương {current_chap}...")
-            driver.get(toc_url)
-            self.wait_for_page(3.0)
-            if not canon_target:
-                canon_target = self.find_canonical_chapter(current_chap)
-            nav_ok, current_url = self.navigate_stv_chapter_from_menu(driver, current_chap, canon_target=canon_target)
-            if nav_ok:
-                self.wait_for_page(2.5)
-                return True, current_url
-        except Exception as e:
-            self.log(f"   ⚠️ Lỗi quay về Menu chọn lại: {e}")
-        return False, driver.current_url
 
     def prompt_user_on_chapter_failed(self, current_chap, fail_msg, url=""):
         """
@@ -4567,8 +5235,7 @@ class TruyenScraperApp(QMainWindow):
     def validate_and_filter_canonical_chapters(self, chapters, target_host=None, target_bookid=None):
         """
         LỚP BỌC BẢO VỆ NGUỒN CHỈ ĐỊNH:
-        Lọc sạch 100% mục lục chương, loại bỏ hoàn toàn các nút chuyển nguồn (vd: idejian(356), fanqie(358))
-        hoặc link trỏ sang host/bookid khác. Chỉ giữ lại đúng các chương của nguồn truyện được chỉ định.
+        Lọc sạch 100% mục lục chương, loại bỏ hoàn toàn các nút chuyển nguồn.
         """
         if not chapters or not isinstance(chapters, list):
             return []
@@ -4587,26 +5254,20 @@ class TruyenScraperApp(QMainWindow):
             url = str(item.get('url', '') or '').strip()
             cid = str(item.get('cid', '') or '').strip()
             
-            # 1. Loại bỏ nếu tiêu đề có dạng nút nguồn như "idejian(356)" hay "fanqie(358)"
             if source_tag_rgx.match(title):
                 continue
                 
-            # 2. Kiểm tra URL nếu có
             if url:
                 try:
-                    import urllib.parse
                     parsed = urllib.parse.urlparse(url)
                     parts = [p for p in parsed.path.strip('/').split('/') if p]
                     if len(parts) >= 3 and parts[0] in ['truyen', 'ttruyen']:
                         item_host = parts[1].lower()
                         item_bid = parts[3] if len(parts) >= 4 else ''
-                        # Nếu URL chỉ có 4 phần (không có cid) -> đây là link Menu nguồn khác, không phải chương!
                         if len(parts) <= 4 and not cid:
                             continue
-                        # Khác host người dùng chỉ định
                         if t_host and item_host and item_host != t_host:
                             continue
-                        # Khác bookid người dùng chỉ định
                         if t_bookid and item_bid and item_bid != t_bookid:
                             continue
                 except Exception:
@@ -4619,7 +5280,7 @@ class TruyenScraperApp(QMainWindow):
     def ensure_driver_on_target_source(self, driver):
         """
         Đảm bảo trình duyệt đang ở đúng nguồn truyện người dùng chỉ định.
-        Nếu bị chuyển hướng sang nguồn khác (như idejian, qidian...), tự động điều hướng lại!
+        Nếu bị chuyển hướng sang nguồn khác, tự động điều hướng lại!
         """
         identity = getattr(self, 'target_source_identity', None)
         if not identity or not identity.get('host') or not identity.get('bookid'):
@@ -4642,13 +5303,7 @@ class TruyenScraperApp(QMainWindow):
         return True
 
     def wait_and_ensure_stv_chapterlist(self, driver, max_wait=20, max_f5=3, host='', bookid=''):
-        """
-        Đợi danh sách chương trong chaptercontainerinner nạp xong hoàn toàn:
-        - Nếu 'Đang tải danh sách chương...' (spinner-border): Kiên nhẫn chờ JS tải xong rồi mới thao tác/ấn.
-        - Nếu 'Tải danh sách chương thất bại hoặc nguồn đã hỏng' hoặc 'Không có nội dung!!': Tự động F5 tải lại (tối đa max_f5 lần).
-        - Khi đã có danh sách chương: Tự động bấm 'Mở rộng' để render đầy đủ toàn bộ chương.
-        """
-        # Nếu đã có sẵn mục lục chuẩn trong bộ nhớ Python, chỉ cần kiểm tra nhanh DOM xem có link hoặc đang ở trang đọc không
+        """Đợi danh sách chương trong chaptercontainerinner nạp xong hoàn toàn."""
         if getattr(self, 'stv_canonical_chapters', None) and len(self.stv_canonical_chapters) > 0:
             try:
                 has_any = driver.execute_script(r"""
@@ -4668,11 +5323,10 @@ class TruyenScraperApp(QMainWindow):
                 if getattr(self, 'is_stopped', False):
                     return False
                 try:
-                    # Đóng alert thông báo lỗi nếu có
                     alert_text, _ = self.check_and_dismiss_stv_alert(driver)
                     if alert_text and ("không tồn tại" in alert_text.lower() or "hỏng" in alert_text.lower() or "thất bại" in alert_text.lower() or "bị chặn" in alert_text.lower()):
                         self.log(f"⚠️ Web hiện thông báo: '{alert_text}' -> Tự động F5 tải lại trang...")
-                        break  # Thoát vòng while để rơi xuống F5
+                        break
 
                     target_h = (host or (getattr(self, 'target_source_identity', {}) or {}).get('host', '')).lower()
                     target_b = str(bookid or (getattr(self, 'target_source_identity', {}) or {}).get('bookid', ''))
@@ -4680,7 +5334,6 @@ class TruyenScraperApp(QMainWindow):
                         let targetHost = (arguments[0] || '').toLowerCase();
                         let targetBookid = String(arguments[1] || '');
 
-                        // 0. Nếu đang ở trang đọc chương -> Coi như đã sẵn sàng
                         let isReader = !!(document.getElementById('bookchapnameholder') || document.getElementById('chaptercontent') || document.getElementById('contentbox'));
                         if (isReader) {
                             return { status: 'ready', count: 1, text: 'reader' };
@@ -4692,7 +5345,6 @@ class TruyenScraperApp(QMainWindow):
                             rawLinks = Array.from(document.querySelectorAll('a.listchapitem'));
                         }
 
-                        // BỘ LỌC ĐỘC QUYỀN NGUỒN CHỈ ĐỊNH: Loại bỏ triệt để nút nguồn và link khác host/bookid
                         let validLinks = rawLinks.filter(a => {
                             if (!a) return false;
                             if (a.classList && (a.classList.contains('rd-tag') || a.classList.contains('tag-source') || a.classList.contains('nav-link') || a.classList.contains('btn'))) return false;
@@ -4729,7 +5381,6 @@ class TruyenScraperApp(QMainWindow):
                         let txt = (cEl.innerText || cEl.textContent || '').trim();
                         let html = cEl.innerHTML || '';
 
-                        // 2. Thất bại hoặc nguồn hỏng hoặc không có nội dung -> cần F5 load lại
                         if (txt.includes('Tải danh sách chương thất bại') || 
                             txt.includes('nguồn đã hỏng') || 
                             txt.includes('Không có nội dung') || 
@@ -4738,7 +5389,6 @@ class TruyenScraperApp(QMainWindow):
                             return { status: 'failed', count: 0, text: txt };
                         }
 
-                        // 3. Đang nạp danh sách chương -> phải đợi JS load xong
                         if (html.includes('spinner-border') || txt.includes('Đang tải danh sách chương') || html.includes('fa-spin')) {
                             return { status: 'loading', count: 0, text: txt };
                         }
@@ -4751,7 +5401,6 @@ class TruyenScraperApp(QMainWindow):
                     msg_txt = st_info.get('text', '')
 
                     if st == 'ready' and count > 0:
-                        # Đã nạp xong danh sách chương -> Bấm Mở rộng nếu có
                         try:
                             driver.execute_script('''
                                 let expandBtn = document.getElementById('clicktoexp') || 
@@ -4767,10 +5416,8 @@ class TruyenScraperApp(QMainWindow):
 
                     elif st == 'failed':
                         self.log(f"⚠️ Trạng thái mục lục: '{msg_txt}' -> Tự động F5 nạp lại ({f5_attempt + 1}/{max_f5})...")
-                        break  # Thoát while để F5
-
+                        break
                     else:
-                        # status == 'loading'
                         if not logged_waiting:
                             self.log("⏳ Máy chủ đang tải danh sách chương (spinner-border)... Đang đợi web tải xong rồi mới thao tác...")
                             logged_waiting = True
@@ -4788,12 +5435,10 @@ class TruyenScraperApp(QMainWindow):
                 except Exception:
                     time.sleep(0.6)
 
-            # Nếu đã có sẵn danh sách mục lục chuẩn (canonical) trong bộ nhớ thì KHÔNG F5 làm mất thời gian người dùng!
             if getattr(self, 'stv_canonical_chapters', None) and len(self.stv_canonical_chapters) > 0:
                 self.log("💡 Đã có sẵn mục lục chuẩn trong bộ nhớ -> Bỏ qua F5 nạp lại trang!")
                 return True
 
-            # Nếu hết thời gian chờ hoặc rơi vào trạng thái failed -> F5 lại
             if f5_attempt < max_f5 - 1:
                 self.log(f"🔄 Đang F5 nạp lại danh sách chương... (Lần {f5_attempt + 1}/{max_f5})")
                 try:
@@ -4804,7 +5449,6 @@ class TruyenScraperApp(QMainWindow):
                 except Exception:
                     time.sleep(2.0)
 
-        # Lần cuối cùng: kiểm tra xem có link nào không
         has_any = driver.execute_script("return document.querySelectorAll('#chaptercontainerinner a, #chapterlist a, .chapterlist a, a.listchapitem').length > 0;")
         return bool(has_any)
 
@@ -4862,6 +5506,7 @@ class TruyenScraperApp(QMainWindow):
                                         try { eval(atob(data.enckey)); } catch(e_enc) {}
                                     }
                                     if (data && data.data) {
+                                        let unlockedMap = (data.unlocked && typeof data.unlocked === 'object') ? data.unlocked : {};
                                         let items = data.data.split('-//-');
                                         let list = [];
                                         for (let i = 0; i < items.length; i++) {
@@ -4869,10 +5514,14 @@ class TruyenScraperApp(QMainWindow):
                                             let sid = defSubid;
                                             let cid = '';
                                             let title = '';
+                                            let vipFlag = '';
                                             if (p.length >= 3) {
                                                 sid = p[0] || defSubid;
                                                 cid = (p[1] || '').trim();
                                                 title = (p[2] || '').trim();
+                                                if (p.length >= 4 && p[3] != null) {
+                                                    vipFlag = String(p[3]).trim().toLowerCase();
+                                                }
                                             } else if (p.length === 2) {
                                                 cid = (p[0] || '').trim();
                                                 title = (p[1] || '').trim();
@@ -4883,8 +5532,11 @@ class TruyenScraperApp(QMainWindow):
                                             if (!cid || cid === '0') {
                                                 if (host === 'dich') cid = String(i + 1);
                                             }
-                                            // Chuẩn hóa tiêu đề: loại bỏ tab, xuống dòng, thẻ br rác
-                                            title = title.replace(/([\t\n\r]+|<br>|&nbsp;)/g, ' ').trim();
+                                            let hasLockIcon = (title.indexOf('icon-lock') !== -1);
+                                            // Chuẩn hóa tiêu đề: loại bỏ icon khóa, tab, xuống dòng, thẻ br rác
+                                            title = title.replace(/<i[^>]*icon-lock[^>]*>\s*<\/i>/gi, '').replace(/([\t\n\r]+|<br>|&nbsp;)/g, ' ').trim();
+                                            let isUnlocked = (cid && Object.prototype.hasOwnProperty.call(unlockedMap, cid)) || vipFlag === 'unvip';
+                                            let isVip = Boolean((vipFlag && !isUnlocked) || hasLockIcon);
                                             let chapUrl = (cid && bookid) ? ('/truyen/' + host + '/' + sid + '/' + bookid + '/' + cid + '/') : '';
                                             if (chapUrl && !chapUrl.startsWith('http')) {
                                                 chapUrl = window.location.origin + chapUrl;
@@ -4894,7 +5546,9 @@ class TruyenScraperApp(QMainWindow):
                                                 cid: String(cid || ''),
                                                 subid: String(sid),
                                                 url: chapUrl,
-                                                title: title
+                                                title: title,
+                                                is_vip: isVip,
+                                                is_locked: hasLockIcon
                                             });
                                         }
                                         // ĐẶC THÙ NGUỒN UUKANSHU: Server STV lưu danh sách đảo ngược từ mới nhất về cũ nhất, cần đảo lại đúng thứ tự đọc
@@ -5042,12 +5696,16 @@ class TruyenScraperApp(QMainWindow):
                                 realUrl = window.location.origin + realUrl;
                             }
                             
+                            let isVipDom = Boolean(a.classList && (a.classList.contains('vip') || a.classList.contains('d-none')));
+                            let isLockedDom = Boolean(a.classList && a.classList.contains('d-none')) || Boolean(a.querySelector && a.querySelector('.icon-lock'));
                             return {
                                 index: i + 1,
                                 cid: String(cid || ''),
                                 subid: String(defSubid),
                                 url: realUrl,
-                                title: (a.innerText || a.textContent || a.getAttribute('title') || '').trim()
+                                title: (a.innerText || a.textContent || a.getAttribute('title') || '').trim(),
+                                is_vip: isVipDom,
+                                is_locked: isLockedDom
                             };
                         });
 
@@ -5097,31 +5755,25 @@ class TruyenScraperApp(QMainWindow):
             self.log(f"⚠️ Lỗi nạp mục lục chuẩn: {e}")
         return None
 
-    def find_canonical_chapter(self, chap_num):
-        """
-        Tìm kiếm chương trong mục lục chuẩn (Canonical TOC) theo số chương chuẩn xác.
-        Ưu tiên số 0: Khi ép tuần tự hoặc phân chia theo phần, lấy trực tiếp theo index mảng chuẩn.
-        Ưu tiên số 1: Khớp theo số chương trong tiêu đề (tránh bị lệch khi có chương thông báo/mở đầu).
-        Ưu tiên số 2: Chương 0 (nếu chap_num == 0: lấy phần tử đầu tiên nếu không phải Chương 1).
-        Ưu tiên số 3: Tác giả nhảy cóc / gõ sai số (vd: không có số 307 hoặc 335 do tác giả gõ nhầm) -> Tìm chương gần nhất đằng trước có số < chap_num và tính vị trí offset tương ứng.
-        Ưu tiên số 4: Fallback theo index vị trí trong mục lục chuẩn.
-        """
+    def find_canonical_chapter(self, chap_num, prefer_unvisited=True):
+        """Tìm kiếm chương trong mục lục chuẩn (Canonical TOC) theo số chương chuẩn xác."""
         canon_list = getattr(self, 'stv_canonical_chapters', None)
         if not canon_list:
             return None
         org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
-        has_ch0 = (canon_list[0].get('chap_num') == 0)
+        force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+        has_ch0 = (canon_list[0].get('chap_num') == 0) and (not force_seq or getattr(self, '_has_ch0_on_disk', False))
+        if force_seq:
+            idx = chap_num if has_ch0 else (chap_num - 1)
+            if 0 <= idx < len(canon_list):
+                return canon_list[idx]
 
-        # 0. Khi ÉP SỐ CHƯƠNG TUẦN TỰ hoặc TỰ ĐỘNG PHÂN CHIA THEO PHẦN:
-        # chap_num là số thứ tự cào liên tục 1..N (kể cả khi truyện chia quyển và reset số chương 1..M ở quyển 2)
-        # -> Tra cứu trực tiếp theo vị trí index trong mục lục chuẩn để đảm bảo đúng 100%!
         force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
         if force_seq:
             idx = chap_num if has_ch0 else (chap_num - 1)
             if 0 <= idx < len(canon_list):
                 return canon_list[idx]
 
-        # 1. Tìm chính xác theo số chương trong tiêu đề (ưu tiên phần tử chưa cào nếu tác giả trùng số)
         matching_unvisited = None
         matching_first = None
         visited_set = getattr(self, 'visited_cids', None) or set()
@@ -5142,11 +5794,9 @@ class TruyenScraperApp(QMainWindow):
         if matching_first:
             return matching_first
 
-        # 2. Nếu chap_num == 0: kiểm tra phần tử đầu tiên (loại trừ nút nguồn)
         if chap_num == 0 and len(canon_list) > 0:
             first = canon_list[0]
             first_t = str(first.get('title', '') or '').strip()
-            # Không bao giờ coi một nút nguồn là Chương 0
             if re.search(r'^[a-zA-Z0-9_\-]{2,15}\s*\(\s*\d+\s*\)$', first_t):
                 return None
             first_num = first.get('chap_num')
@@ -5157,8 +5807,6 @@ class TruyenScraperApp(QMainWindow):
                 first['chap_num'] = 0
                 return first
 
-        # 3. Tác giả nhảy cóc / gõ sai số (vd: không có số 307 hoặc 335 do tác giả gõ nhầm):
-        # Tìm chương gần nhất đằng trước có số < chap_num, rồi lấy phần tử kế tiếp tương ứng!
         best_prev_idx = -1
         best_prev_num = -1
         for i, item in enumerate(canon_list):
@@ -5176,13 +5824,11 @@ class TruyenScraperApp(QMainWindow):
             target_idx = best_prev_idx + offset
             if 0 <= target_idx < len(canon_list):
                 return canon_list[target_idx]
-            # Nếu chap_num vượt quá độ dài mục lục -> Không fallback ngược về chương cũ đằng trước
             if chap_num > len(canon_list):
                 return None
             elif best_prev_idx + 1 < len(canon_list):
                 return canon_list[best_prev_idx + 1]
 
-        # 4. Fallback theo index
         idx = chap_num if has_ch0 else (chap_num - 1)
         if 0 <= idx < len(canon_list):
             return canon_list[idx]
@@ -5190,12 +5836,7 @@ class TruyenScraperApp(QMainWindow):
         return None
 
     def get_next_canonical_entry(self, current_cid=None, current_url=None, current_chap=None, current_title=None, visited_cids=None):
-        """
-        Tìm chính xác chương kế tiếp trong mục lục chuẩn (Canonical TOC):
-        1. Tìm vị trí của chương hiện tại bằng CID, URL, tiêu đề hoặc số chương.
-        2. Lấy ngay phần tử kế tiếp chưa được cào (bỏ qua các chương đã có trong visited_cids).
-        Bảo đảm 100% không bao giờ bị lệch khi tác giả nhảy cóc số chương hoặc đặt tên không có chữ 'Chương X'.
-        """
+        """Tìm chính xác chương kế tiếp trong mục lục chuẩn (Canonical TOC)."""
         canon_list = getattr(self, 'stv_canonical_chapters', None)
         if not canon_list:
             return None
@@ -5209,14 +5850,12 @@ class TruyenScraperApp(QMainWindow):
                 return cand
             return None
 
-        # 1. Tìm theo CID (chính xác tuyệt đối)
         cur_cid_str = str(current_cid).strip() if current_cid else ""
         if cur_cid_str and cur_cid_str not in ['0', '1']:
             for i, item in enumerate(canon_list):
                 if str(item.get('cid', '')).strip() == cur_cid_str:
                     return find_first_unvisited(i + 1)
 
-        # 2. Tìm theo URL
         if current_url:
             norm_u = current_url.split('?')[0].split('#')[0].rstrip('/')
             for i, item in enumerate(canon_list):
@@ -5224,15 +5863,12 @@ class TruyenScraperApp(QMainWindow):
                 if u and u == norm_u:
                     return find_first_unvisited(i + 1)
 
-        # 3. Khi Ép tuần tự hoặc Phân chia theo phần: ưu tiên theo vị trí current_chap trong mảng
         force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
-        auto_part = bool(getattr(self, 'auto_part_var', None) and self.auto_part_var.get())
         has_ch0 = (canon_list[0].get('chap_num') == 0)
         if force_seq and current_chap is not None:
             cur_idx = current_chap if has_ch0 else (current_chap - 1)
             return find_first_unvisited(cur_idx + 1)
 
-        # 4. Tìm theo tiêu đề
         org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
         if current_title:
             clean_t = org.clean_title_for_display(current_title).lower()
@@ -5241,7 +5877,6 @@ class TruyenScraperApp(QMainWindow):
                 if it_t and (it_t == clean_t or it_t in clean_t or clean_t in it_t):
                     return find_first_unvisited(i + 1)
 
-        # 5. Fallback theo số chương hiện tại
         if current_chap is not None:
             for i, item in enumerate(canon_list):
                 num = item.get('chap_num')
@@ -5251,25 +5886,13 @@ class TruyenScraperApp(QMainWindow):
                 if num == current_chap:
                     return find_first_unvisited(i + 1)
 
-            # 6. Fallback theo index
             cur_idx = current_chap if has_ch0 else (current_chap - 1)
             return find_first_unvisited(cur_idx + 1)
 
         return None
 
     def navigate_stv_chapter_from_menu(self, driver, chap_num, canon_target=None):
-        """
-        Quy trình chuẩn mở chương từ trang Menu / Mục Lục (TOC):
-        1. Tìm thẻ chương trên DOM: Ưu tiên số 1 theo tiêu đề/số chương; Ưu tiên số 2 theo index.
-        2. 'Nhấn trước' (Chuột trái): Click trực tiếp vào thẻ chương trên DOM. Chờ 1.5 - 2s xem có vào trang đọc không.
-        3. 'Không được mới dùng Chuột Phải': Nếu chuột trái không chuyển trang (bị chặn click Selenium như SFACG):
-           - Kích hoạt Chuột Phải (Context Menu / contextmenu event).
-           - Tương tác với popup menu STV (Mở chương / Sao chép địa chỉ / hook window.ui.showMenu & window.ui.copy).
-        4. 'Xử lý link tương đối': Nếu link ở dạng thiếu (/truyen/sfacg/1/604353/7314499/), tự động ghép domain đầy đủ và driver.get().
-        """
-        import urllib.parse
-        import time
-
+        """Quy trình chuẩn mở chương từ trang Menu / Mục Lục (TOC)."""
         if not canon_target:
             canon_target = self.find_canonical_chapter(chap_num)
 
@@ -5279,7 +5902,6 @@ class TruyenScraperApp(QMainWindow):
         if canon_url and not canon_url.startswith('http'):
             canon_url = urllib.parse.urljoin(driver.current_url, canon_url)
 
-        # 0. Đảm bảo danh sách chương đã nạp xong (chỉ đợi nếu DOM chưa có link chương)
         has_dom_links = False
         try:
             has_dom_links = driver.execute_script("return document.querySelectorAll('#chaptercontainerinner a, #chapterlist a, .chapterlist a, a.listchapitem').length > 0;")
@@ -5288,7 +5910,6 @@ class TruyenScraperApp(QMainWindow):
         if not has_dom_links:
             self.wait_and_ensure_stv_chapterlist(driver, max_wait=10, max_f5=1)
 
-        # 1. Tìm thông tin phần tử DOM
         identity = getattr(self, 'target_source_identity', {}) or {}
         target_h = identity.get('host', '').lower()
         target_b = str(identity.get('bookid', ''))
@@ -5381,7 +6002,6 @@ class TruyenScraperApp(QMainWindow):
 
         pre_url = driver.current_url
 
-        # BƯỚC A: "Nhấn trước" (Thử click chuột trái trực tiếp)
         if dom_target_info:
             t_idx = dom_target_info.get('index', -1)
             t_title = dom_target_info.get('title', expected_title)
@@ -5408,7 +6028,6 @@ class TruyenScraperApp(QMainWindow):
             except Exception as e_clk:
                 self.log(f"   ⚠️ Lỗi click chuột trái: {e_clk}")
 
-            # Kiểm tra xem click chuột trái có thành công chuyển vào trang đọc không
             cur_u = driver.current_url
             is_reader_active = driver.execute_script(r'''
                 let pathParts = window.location.pathname.split('/').filter(x => x);
@@ -5420,7 +6039,6 @@ class TruyenScraperApp(QMainWindow):
                 self.log(f"   ✅ [Nhấn chuột trái thành công] Đã vào trang đọc Chương {chap_num}!")
                 return True, cur_u
 
-        # BƯỚC B: "Không được mới dùng Chuột Phải"
         self.log(f"   👉 Nhấn chuột trái không chuyển trang (bị chặn click) -> Kích hoạt Chuột Phải (Context Menu)...")
         right_click_res = None
         if dom_target_info:
@@ -5455,7 +6073,6 @@ class TruyenScraperApp(QMainWindow):
                         };
                     }
 
-                    // Cuộn phần tử vào giữa màn hình và bắn sự kiện chuột phải (contextmenu)
                     target.scrollIntoView({block: 'center', inline: 'nearest'});
                     let rect = target.getBoundingClientRect();
                     let clientX = rect.left + rect.width / 2;
@@ -5471,13 +6088,11 @@ class TruyenScraperApp(QMainWindow):
                         buttons: 2
                     }));
 
-                    // Khôi phục window.ui
                     if (window.ui) {
                         if (origShow) window.ui.showMenu = origShow;
                         if (origCopy) window.ui.copy = origCopy;
                     }
 
-                    // Nếu chưa bắt được url qua hook, tìm trong các phần tử menu xuất hiện trên DOM
                     if (!capturedUrl) {
                         let menuItems = Array.from(document.querySelectorAll('.contextmenuitem, .menu-item, [class*="menu"] div, [class*="menu"] a, .dropdown-menu a, [id*="menu"] div'));
                         for (let el of menuItems) {
@@ -5488,7 +6103,6 @@ class TruyenScraperApp(QMainWindow):
                         }
                     }
 
-                    // Nếu vẫn chưa có capturedUrl, kiểm tra parentElement hoặc href
                     if (!capturedUrl && target.parentElement) {
                         let p = target.parentElement;
                         let propNames = Object.getOwnPropertyNames(p).concat(Object.keys(p));
@@ -5513,7 +6127,6 @@ class TruyenScraperApp(QMainWindow):
                     let cid = target.getAttribute('id') || target.id || '';
                     let title = (target.innerText || target.getAttribute('title') || '').trim();
 
-                    // Đóng overlay/menu popup để dọn dẹp giao diện
                     let overlay = document.getElementById('ctxoverlay') || document.querySelector('.contextmenu-overlay');
                     if (overlay) overlay.remove();
 
@@ -5526,7 +6139,6 @@ class TruyenScraperApp(QMainWindow):
             except Exception as e_rc:
                 self.log(f"   ⚠️ Lỗi kích hoạt chuột phải: {e_rc}")
 
-        # BƯỚC C: "Xử lý link dạng tương đối"
         target_url = None
         if right_click_res and right_click_res.get('url'):
             target_url = right_click_res['url'].strip()
@@ -5538,7 +6150,6 @@ class TruyenScraperApp(QMainWindow):
             target_url = dom_target_info['href'].strip()
 
         if target_url:
-            # Chuẩn hóa link tương đối (thiếu domain) thành full absolute URL
             if not target_url.startswith('http'):
                 full_url = urllib.parse.urljoin(driver.current_url, target_url)
                 self.log(f"   🔗 Đã chuẩn hóa link tương đối -> {full_url}")
@@ -5550,7 +6161,6 @@ class TruyenScraperApp(QMainWindow):
             self.wait_for_page(2.5)
             return True, driver.current_url
 
-        # Nếu vẫn không lấy được link từ Chuột phải nhưng có CID và bookid
         cid_val = (right_click_res.get('cid') if right_click_res else None) or (dom_target_info.get('cid') if dom_target_info else None) or expected_cid
         if cid_val and cid_val not in ['0', '1', '']:
             p_info = driver.execute_script(r'''
@@ -5573,1741 +6183,318 @@ class TruyenScraperApp(QMainWindow):
 
         return False, driver.current_url
 
-    def try_solve_stv_captcha(self, driver):
-        """Cơ chế thoát Captcha bậc thang (Cloudflare Turnstile -> STV Captcha OpenCV/OCR -> Kiểm tra tự động sau F5)."""
+    def find_first_unvisited_canonical(self, visited_cids=None):
+        """Tìm chương đầu tiên chưa cào trong mục lục chuẩn. Trả về (entry, idx, chap_num) hoặc (None, -1, None)."""
+        canon_list = getattr(self, 'stv_canonical_chapters', None)
+        if not canon_list:
+            return None, -1, None
+        v_set = visited_cids if visited_cids is not None else (getattr(self, 'visited_cids', None) or set())
+        org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
+        force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+        has_ch0 = (canon_list[0].get('chap_num') == 0) and (not force_seq or getattr(self, '_has_ch0_on_disk', False))
+
+        for idx, item in enumerate(canon_list):
+            c_cid = str(item.get('cid', '')).strip()
+            if c_cid and c_cid not in ('0', '1') and c_cid not in v_set:
+                if force_seq:
+                    c_num = idx if has_ch0 else (idx + 1)
+                else:
+                    c_num = item.get('chap_num')
+                    if c_num is None:
+                        c_num = org.extract_main_number(item.get('title', ''))
+                    if c_num is None:
+                        c_num = idx if has_ch0 else (idx + 1)
+                return item, idx, c_num
+        return None, -1, None
+
+    @staticmethod
+    def _normalize_lap_ho_book_title(title):
+        """Chuẩn hóa tên truyện để đối chiếu bản gốc và bản (Lấp hố)."""
+        t = (title or "").strip()
+        t = re.sub(r'^[\(\[\{【「『（]\s*(?:lấp\s*hố|lap\s*ho|convert|dịch|dich|full|hoàn)\s*[\)\]\}】」』）]\s*', '', t, flags=re.IGNORECASE)
+        t = re.sub(r'\s*[-–—]\s*\d+\s*chương.*$', '', t, flags=re.IGNORECASE)
+        t = re.sub(r'\s*[-–—]\s*sáng tác việt.*$', '', t, flags=re.IGNORECASE)
+        t = re.sub(r'[^\w\s]', ' ', t.lower())
+        return re.sub(r'\s+', ' ', t).strip()
+
+    def find_stv_lap_ho_source(self, driver, book_name, current_host='', current_bookid=''):
+        """Tìm nguồn (Lấp hố) / dich cùng tên trên STV khi nguồn chính bị khóa VIP."""
+        self._lap_ho_lookup_done = True
+        if not driver or not book_name:
+            return None
+        clean_name = self._normalize_lap_ho_book_title(book_name)
+        if not clean_name or len(clean_name) < 3:
+            return None
         try:
-            # Luôn dọn sạch alert Javascript đang treo (nếu có) để Selenium không bị UnexpectedAlertPresentException
-            try:
-                if hasattr(self, 'check_and_dismiss_stv_alert'):
-                    self.check_and_dismiss_stv_alert(driver)
-            except Exception:
-                pass
-            from selenium.webdriver.common.action_chains import ActionChains
-            # Kiểm tra xem có đang hiện Captcha hay bị chặn không
-            has_captcha = driver.execute_script(r"""
-                let pList = document.querySelectorAll('.captcha-window, #captchadiv, .captcha-container, img.captcha-image, iframe[src*="turnstile"], iframe[src*="challenges"], .cf-turnstile, [id*="captcha-modal"]');
-                for (let p of pList) {
-                    let st = window.getComputedStyle(p);
-                    if (st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0') {
-                        let r = p.getBoundingClientRect();
-                        if (r.width > 0 && r.height > 0) return true;
-                    }
+            import difflib
+            import urllib.parse
+            raw_query = re.sub(r'^[\(\[\{【「『（]\s*(?:lấp\s*hố|lap\s*ho|convert|dịch|dich|full|hoàn)\s*[\)\]\}】」』）]\s*', '', book_name, flags=re.IGNORECASE).strip()
+            raw_query = re.sub(r'\s*[-–—]\s*\d+\s*chương.*$', '', raw_query, flags=re.IGNORECASE).strip()
+            q_enc = urllib.parse.quote(raw_query)
+
+            search_js = r"""
+                let urls = arguments[0];
+                let done = arguments[arguments.length - 1];
+                let idx = 0;
+                function tryNext() {
+                    if (idx >= urls.length) { done([]); return; }
+                    let xhr = new XMLHttpRequest();
+                    xhr.open('GET', urls[idx++], true);
+                    xhr.timeout = 15000;
+                    xhr.onload = function() {
+                        try {
+                            let doc = new DOMParser().parseFromString(xhr.responseText || '', 'text/html');
+                            let links = Array.from(doc.querySelectorAll('.booksearch a[href*="/truyen/dich/"], a.booksearch[href*="/truyen/dich/"], a[href*="/truyen/dich/"]'));
+                            let out = [];
+                            let seen = new Set();
+                            for (let a of links) {
+                                let href = a.getAttribute('href') || '';
+                                let m = href.match(/\/truyen\/dich\/(\d+)\/(\d+)/);
+                                if (!m) continue;
+                                let bid = m[2];
+                                if (seen.has(bid)) continue;
+                                seen.add(bid);
+                                let card = a.closest('.booksearch') || a.parentElement;
+                                let tEl = card ? (card.querySelector('.searchbooktitle, b, h4, h3') || a) : a;
+                                let title = (tEl.innerText || tEl.textContent || a.getAttribute('title') || '').trim();
+                                if (title) {
+                                    out.push({ subid: m[1], bookid: bid, url: href, title: title });
+                                }
+                            }
+                            if (out.length > 0) { done(out); return; }
+                        } catch(e) {}
+                        tryNext();
+                    };
+                    xhr.onerror = tryNext;
+                    xhr.ontimeout = tryNext;
+                    xhr.send();
                 }
-                let txt = document.body ? document.body.innerText.toLowerCase() : '';
-                if ((txt.includes('xác thực') && (txt.includes('captcha') || txt.includes('cloudflare') || txt.includes('turnstile'))) && !document.getElementById('content-container')?.querySelector('.contentbox')) return true;
-                if (document.title && (document.title.toLowerCase().includes('just a moment') || document.title.toLowerCase().includes('cloudflare'))) return true;
-                let alertMsg = (window.lastAlertMsg || '').toLowerCase();
-                if (alertMsg.includes('xác thực') || alertMsg.includes('captcha') || alertMsg.includes('21')) return true;
-                return false;
-            """)
-            if not has_captcha:
-                return self.is_stv_chapter_ready(driver)
-
-            # Thử mở modal nếu phát hiện yêu cầu captcha nhưng modal chưa hiển thị
-            try:
-                driver.execute_script(r"""
-                    let isOpen = false;
-                    let pList = document.querySelectorAll('.captcha-window, #captchadiv, .captcha-container, [id*="captcha-modal"]');
-                    for (let p of pList) {
-                        let st = window.getComputedStyle(p);
-                        if (st.display !== 'none' && st.visibility !== 'hidden' && st.opacity !== '0') { isOpen = true; break; }
-                    }
-                    if (!isOpen && window.ui && window.ui.captcha && typeof window.ui.captcha.open === 'function') {
-                        try { window.ui.captcha.open('read', 'sangtacviet'); } catch(e) {}
-                    }
-                """)
-                time.sleep(0.8)
-            except Exception:
-                pass
-
-            self.log("🛡️ Phát hiện hộp thoại Captcha! Đang kích hoạt thuật toán thoát Captcha...")
-
-            # BƯỚC 1: ƯU TIÊN CLOUDFLARE TURNSTILE (DẤU TICK)
-            try:
-                cf_tab = driver.find_elements(By.CSS_SELECTOR, ".captcha-provider.cloudflare")
-                if cf_tab and cf_tab[0].is_displayed():
-                    self.log("   👉 [Bậc 1] Chuyển sang tab Cloudflare Turnstile...")
-                    driver.execute_script("arguments[0].click();", cf_tab[0])
-                    time.sleep(1.5)
-
-                # Chờ và tìm iframe Turnstile để tick hoặc xem web đã tự tick chưa
-                for wait_sec in range(8):
-                    if self.is_stv_chapter_ready(driver):
-                        self.log("   ✅ Cloudflare Turnstile đã tự động xác thực và mở nội dung!")
-                        return True
-                    iframes = driver.find_elements(By.CSS_SELECTOR, "iframe[src*='turnstile'], iframe[src*='challenges']")
-                    if iframes:
-                        for iframe in iframes:
-                            if iframe.is_displayed():
-                                self.log("   🖱️ Đang tự động click vào ô xác thực Cloudflare Turnstile...")
-                                driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", iframe)
-                                time.sleep(0.3)
-                                try:
-                                    ActionChains(driver).move_to_element_with_offset(iframe, 30, 30).click().perform()
-                                except Exception:
-                                    try:
-                                        ActionChains(driver).move_to_element(iframe).click().perform()
-                                    except Exception:
-                                        pass
-                                break
-                    time.sleep(1.5)
-                    if self.is_stv_chapter_ready(driver):
-                        self.log("   ✅ Đã vượt qua Cloudflare Turnstile thành công!")
-                        return True
-            except Exception as e_cf:
-                self.log(f"   ⚠️ Lỗi thử Cloudflare Turnstile: {e_cf}")
-
-            # BƯỚC 2: THỬ GIẢI STV CAPTCHA NỘI BỘ (ĐỒ THỊ MŨI TÊN VÒNG TRÒN ĐỎ) BẰNG OPENCV + OCR (NẾU CÓ)
-            try:
-                stv_tab = driver.find_elements(By.CSS_SELECTOR, ".captcha-provider.sangtacviet")
-                if stv_tab and stv_tab[0].is_displayed():
-                    self.log("   👉 [Bậc 2] Chuyển sang STV Captcha nội bộ (Đồ thị mũi tên)...")
-                    driver.execute_script("arguments[0].click();", stv_tab[0])
-                    time.sleep(1.5)
-
-                captcha_imgs = driver.find_elements(By.CSS_SELECTOR, "img.captcha-image")
-                if captcha_imgs and captcha_imgs[0].is_displayed():
-                    solved_str = self.solve_stv_directed_graph_captcha(driver, captcha_imgs[0])
-                    if solved_str:
-                        self.log(f"   🤖 Giải mã đồ thị STV Captcha: '{solved_str}' -> Đang gửi xác thực...")
-                        driver.execute_script(f"""
-                            let inp = document.querySelector('textarea.captcha-input, input.captcha-input');
-                            if (inp) {{
-                                inp.value = {json.dumps(solved_str)};
-                                inp.dispatchEvent(new Event('input', {{bubbles: true}}));
-                            }}
-                            let btn = document.querySelector('button.captcha-button');
-                            if (btn) btn.click();
-                        """)
-                        time.sleep(2.5)
-                        if self.is_stv_chapter_ready(driver):
-                            self.log("   ✅ Đã giải thành công STV Captcha nội bộ!")
-                            return True
-            except Exception as e_stv:
-                self.log(f"   ⚠️ Bỏ qua giải tự động STV Captcha: {e_stv}")
-
-            return self.is_stv_chapter_ready(driver)
-        except Exception:
-            return False
-
-    def solve_stv_directed_graph_captcha(self, driver, img_element):
-        """Giải ảnh STV Captcha đồ thị có hướng xuất phát từ vòng tròn đỏ bằng OpenCV + OCR (nếu môi trường có cài đặt)."""
-        try:
-            import base64
-            try:
-                import cv2
-                import numpy as np
-            except (ImportError, AttributeError, Exception):
-                return None
-
-            img_b64 = driver.execute_script("""
-                let img = arguments[0];
-                let canvas = document.createElement('canvas');
-                canvas.width = img.naturalWidth || img.width || 250;
-                canvas.height = img.naturalHeight || img.height || 120;
-                let ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0);
-                return canvas.toDataURL('image/png').split(',')[1];
-            """, img_element)
-            if not img_b64:
-                return None
-            img_bytes = base64.b64decode(img_b64)
-            nparr = np.frombuffer(img_bytes, np.uint8)
-            img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-            if img is None:
-                return None
-
-            # Tìm tâm vòng tròn màu đỏ (Start Node)
-            hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-            mask1 = cv2.inRange(hsv, np.array([0, 100, 100]), np.array([12, 255, 255]))
-            mask2 = cv2.inRange(hsv, np.array([165, 100, 100]), np.array([180, 255, 255]))
-            red_mask = cv2.bitwise_or(mask1, mask2)
-            contours, _ = cv2.findContours(red_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            if not contours:
-                return None
-            largest_red = max(contours, key=cv2.contourArea)
-            M = cv2.moments(largest_red)
-            if M["m00"] == 0:
-                return None
-            start_x = int(M["m10"] / M["m00"])
-            start_y = int(M["m01"] / M["m00"])
-
-            # Thử dùng EasyOCR nếu có
-            try:
-                import easyocr
-                if not hasattr(self, '_easyocr_reader'):
-                    self._easyocr_reader = easyocr.Reader(['en'], gpu=False, verbose=False)
-                ocr_res = self._easyocr_reader.readtext(img)
-            except (ImportError, Exception):
-                return None
-            if not ocr_res:
-                return None
-            nodes = []
-            for (bbox, text, prob) in ocr_res:
-                clean_t = text.strip()
-                if not clean_t:
+                tryNext();
+            """
+            urls_to_try = [
+                f"/?findinname={q_enc}&minc=0&type=dich",
+                f"/?find={q_enc}&minc=0&type=dich"
+            ]
+            cands = driver.execute_async_script(search_js, urls_to_try) or []
+            best = None
+            best_score = 0.0
+            for c in cands:
+                if str(c.get('bookid', '')) == str(current_bookid) and current_host == 'dich':
                     continue
-                cx = int(sum(p[0] for p in bbox) / 4)
-                cy = int(sum(p[1] for p in bbox) / 4)
-                nodes.append({'char': clean_t[0], 'pos': (cx, cy)})
-            if not nodes:
-                return None
-            # Sắp xếp bắt đầu từ node gần vòng tròn đỏ nhất và nối theo khoảng cách gần nhất
-            nodes.sort(key=lambda n: (n['pos'][0] - start_x)**2 + (n['pos'][1] - start_y)**2)
-            ordered = [nodes.pop(0)]
-            while nodes:
-                last_pos = ordered[-1]['pos']
-                nodes.sort(key=lambda n: (n['pos'][0] - last_pos[0])**2 + (n['pos'][1] - last_pos[1])**2)
-                ordered.append(nodes.pop(0))
-            return "".join(n['char'] for n in ordered)
-        except Exception:
+                c_norm = self._normalize_lap_ho_book_title(c.get('title', ''))
+                if not c_norm:
+                    continue
+                score = difflib.SequenceMatcher(None, clean_name, c_norm).ratio()
+                if clean_name in c_norm or c_norm in clean_name:
+                    score = max(score, 0.88)
+                if score > best_score:
+                    best_score = score
+                    best = c
+
+            if best and best_score >= 0.78:
+                lh_url = best['url']
+                if not lh_url.startswith('http'):
+                    lh_url = urllib.parse.urljoin(driver.current_url, lh_url)
+                lh_chapters = self.get_stv_canonical_chapters(driver, 'dich', best['bookid'], best.get('subid', '1'), force_rescan=True)
+                if lh_chapters:
+                    self._lap_ho_source = {
+                        'host': 'dich',
+                        'bookid': best['bookid'],
+                        'subid': best.get('subid', '1'),
+                        'url': lh_url,
+                        'title': best['title'],
+                        'chapters': lh_chapters
+                    }
+                    self.log(f"🔗 [LẤP HỐ CHÉO NGUỒN]: Tìm thấy bản '{best['title']}' ({len(lh_chapters)} chương) -> {lh_url}")
+                    return self._lap_ho_source
+        except Exception as e_lh:
+            self.log(f"⚠️ Lỗi tìm nguồn (Lấp hố): {e_lh}")
+        return None
+
+    def match_lap_ho_chapter(self, current_chap, expected_title=''):
+        """Đối chiếu chương bị khóa sang danh sách chương của nguồn (Lấp hố)."""
+        src = getattr(self, '_lap_ho_source', None)
+        if not src or not src.get('chapters'):
+            return None
+        chapters = src['chapters']
+        used = getattr(self, '_lap_ho_used_cids', None) or set()
+        org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
+
+        exp_sub = org.clean_title_for_display(expected_title).lower().strip() if expected_title else ''
+        if exp_sub and len(exp_sub) >= 3:
+            import difflib
+            best_it = None
+            best_r = 0.0
+            for it in chapters:
+                cid = str(it.get('cid', '')).strip()
+                if cid and cid in used:
+                    continue
+                sub = org.clean_title_for_display(it.get('title', '')).lower().strip()
+                if not sub:
+                    continue
+                r = difflib.SequenceMatcher(None, exp_sub, sub).ratio()
+                if exp_sub in sub or sub in exp_sub:
+                    r = max(r, 0.85)
+                if r > best_r:
+                    best_r = r
+                    best_it = it
+            if best_it and best_r >= 0.72:
+                return best_it
+
+        if current_chap is not None and 1 <= current_chap <= len(chapters):
+            cand = chapters[current_chap - 1]
+            cid = str(cand.get('cid', '')).strip()
+            if not (cid and cid in used):
+                return cand
+        return None
+
+    def try_fill_from_lap_ho(self, driver, current_chap, current_url, visited_cids=None):
+        """Thử lấy chương thay thế từ nguồn (Lấp hố) khi nguồn chính bị khóa VIP."""
+        if getattr(self, '_active_lap_ho_chap', None):
+            return None
+        tgt_h = (getattr(self, 'target_source_identity', None) or {}).get('host', '')
+        tgt_b = (getattr(self, 'target_source_identity', None) or {}).get('bookid', '')
+        if tgt_h == 'dich':
             return None
 
-    def auto_resume_after_pause(self, min_minutes=3, max_minutes=5, driver=None, current_chap=None):
-        """
-        Tự động kiểm tra định kỳ mỗi 10 giây một lần trong lúc tạm dừng (3-5 phút):
-        - Nếu phát hiện nội dung đúng chương cần cào đã hiển thị (do người dùng giải, hoặc sau F5 web tự tick xác thực),
-          LẬP TỨC tự động tiếp tục cào ngay mà không cần đợi hết 3-5 phút!
-        - Nếu hết 3-5 phút mà chưa hiện, tự động tiếp tục để chu trình thử F5/kiểm tra lại.
-        """
-        if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
-            self._auto_resume_timer.cancel()
-            self._auto_resume_timer = None
-
-        self._stop_smart_poll = False
-        self.play_alert_sound()
-
-        delay_seconds = random.uniform(min_minutes * 60, max_minutes * 60)
-        delay_minutes = delay_seconds / 60
-        chap_label = f"Chương {current_chap}" if current_chap is not None else "chương hiện tại"
-        self.log(f"⏱️ Đang tạm dừng đợi thoát Captcha (tối đa {delay_minutes:.1f} phút). Tự động kiểm tra mỗi 10s/lần xem {chap_label} đã hiện nội dung chưa...")
-
-        def _smart_poll_worker():
-            start_wait = time.time()
-            check_count = 0
-            while self.is_paused and not getattr(self, 'is_stopped', False) and not getattr(self, '_stop_smart_poll', False):
-                # Đợi 10 giây (chia nhỏ 1s để phản hồi ngay nếu bấm nút Tiếp tục thủ công)
-                for _ in range(10):
-                    if not self.is_paused or getattr(self, 'is_stopped', False) or getattr(self, '_stop_smart_poll', False):
-                        return
-                    time.sleep(1)
-
-                if not self.is_paused or getattr(self, 'is_stopped', False) or getattr(self, '_stop_smart_poll', False):
-                    return
-
-                check_count += 1
-                elapsed = time.time() - start_wait
-                active_driver = getattr(self, 'driver', None) or driver
-
-                if active_driver:
-                    try:
-                        # Dọn sạch alert Javascript đang treo trước khi truy cập DOM
-                        try:
-                            if hasattr(self, 'check_and_dismiss_stv_alert'):
-                                self.check_and_dismiss_stv_alert(active_driver)
-                        except Exception:
-                            pass
-
-                        # Thử kích hoạt click nếu chương đang ở trạng thái "Nhấp vào để tải chương" hoặc tự động tick Turnstile
-                        try:
-                            active_driver.execute_script(r"""
-                                let c = document.getElementById('content-container');
-                                let cText = c ? (c.innerText || '').toLowerCase() : '';
-                                let alertMsg = (window.lastAlertMsg || '').toLowerCase();
-                                let is4002 = alertMsg.includes('4002') || cText.includes('4002') || alertMsg.includes('quá tải');
-                                if (!is4002 && cText.includes('nhấp vào để tải chương')) {
-                                    try { c.click(); } catch(e) {}
-                                }
-                            """)
-                            # Thử xem có iframe Cloudflare Turnstile để hỗ trợ tự động tick không
-                            iframes = active_driver.find_elements(By.CSS_SELECTOR, "iframe[src*='turnstile'], iframe[src*='challenges']")
-                            for ifr in iframes:
-                                if ifr.is_displayed():
-                                    from selenium.webdriver.common.action_chains import ActionChains
-                                    ActionChains(active_driver).move_to_element_with_offset(ifr, 30, 30).click().perform()
-                                    break
-                        except Exception:
-                            pass
-
-                        # Kiểm tra xem nội dung đúng chương cần cào đã hiển thị chưa
-                        status = self.get_stv_chapter_status(active_driver, current_chap=current_chap)
-                        if status.get('status') == 'paywall' or getattr(self, '_paywall_detected', False):
-                            self.log(f"🛑 [Kiểm tra sau {int(elapsed)}s] Phát hiện chương khóa / yêu cầu nạp điểm SFPoint ({status.get('reason')}). DỪNG CÀO HOÀN TOÀN!")
-                            self.is_stopped = True
-                            self._stop_smart_poll = True
-                            self.safe_emit_run_on_main(self.toggle_pause)
-                            return
-                        elif status.get('ready'):
-                            title_found = status.get('title', '')
-                            self.log(f"✅ [Kiểm tra lần {check_count} - sau {int(elapsed)}s] Phát hiện nội dung {chap_label} ({title_found}) đã hiển thị đầy đủ! Tự động tiếp tục cào ngay!")
-                            self.safe_emit_run_on_main(self.toggle_pause)
-                            return
-                        elif status.get('status') == 'wrong_chapter':
-                            remaining = max(0, int(delay_seconds - elapsed))
-                            self.log(f"   ⚠️ [Kiểm tra lần {check_count} - {int(elapsed)}s] Phát hiện SAI CHƯƠNG: {status.get('reason')}")
-                            # Tự động điều hướng URL chuẩn của chương cần cào
-                            canon_t = self.find_canonical_chapter(current_chap)
-                            if canon_t and canon_t.get('url'):
-                                target_u = canon_t['url']
-                                if not target_u.startswith('http'):
-                                    import urllib.parse
-                                    target_u = urllib.parse.urljoin(active_driver.current_url, target_u)
-                                self.log(f"   👉 Tự động điều hướng lại URL chuẩn của {chap_label}: {target_u}")
-                                try:
-                                    active_driver.get(target_u)
-                                except Exception:
-                                    pass
-                        elif status.get('status') == 'stv_load_failed':
-                            remaining = max(0, int(delay_seconds - elapsed))
-                            self.log(f"   🔍 [Kiểm tra lần {check_count} - {int(elapsed)}s] Máy chủ STV báo lỗi tải ({status.get('reason')}). Đang kích hoạt Rescan và đợi tải lại... (Còn ~{remaining}s)")
-                            try:
-                                self.trigger_stv_rescan(active_driver)
-                            except Exception:
-                                pass
-                        elif status.get('status') == 'too_short':
-                            self.log(f"✅ [Kiểm tra sau {int(elapsed)}s] Phát hiện {chap_label} có nội dung ngắn thực tế ({status.get('reason')}). Tự động tiếp tục cào ngay!")
-                            self._chapter_allow_short = True
-                            self.safe_emit_run_on_main(self.toggle_pause)
-                            return
-                        elif status.get('status') in ['error_4002', 'loading'] or any(kw in str(status.get('reason', '')).lower() for kw in ['tiêu đề đang nạp', 'đang tải nội dung', 'tải chương thất bại']):
-                            remaining = max(0, int(delay_seconds - elapsed))
-                            r_info = status.get('reason') or "máy chủ STV quá tải / chưa nạp nội dung"
-                            self.log(f"   🔍 [Kiểm tra lần {check_count} - {int(elapsed)}s] {chap_label} chưa hiển thị ({r_info}), đợi thêm 10s... (Còn ~{remaining}s sẽ tự thả)")
-                            # THĂM DÒ TÍCH CỰC (ACTIVE SMART-POLL): Cứ mỗi 30-40s chủ động kích hoạt AJAX rescan & clear cache để đánh thức máy chủ STV
-                            if check_count % 3 == 0:
-                                try:
-                                    self.trigger_stv_rescan(active_driver)
-                                except Exception:
-                                    pass
-                            if check_count % 6 == 0:
-                                try:
-                                    active_driver.refresh()
-                                    self.try_solve_stv_captcha(active_driver)
-                                except Exception:
-                                    pass
-                        else:
-                            remaining = max(0, int(delay_seconds - elapsed))
-                            fail_reason = status.get('reason', status.get('status', 'Chưa mở'))
-                            err_str = str(fail_reason).lower()
-                            if "invalid session id" in err_str or "disconnected" in err_str or "not connected" in err_str or "no such window" in err_str:
-                                self.log(f"   ⚠️ [Phát hiện mất kết nối trình duyệt (máy ngủ dậy/văng socket)] Đang tự động khôi phục lại trình duyệt...")
-                                self.safe_quit_driver(active_driver)
-                                self.driver = None
-                                new_driver = self.get_or_create_driver()
-                                if new_driver:
-                                    active_driver = new_driver
-                                    self.driver = new_driver
-                                    canon_t = self.find_canonical_chapter(current_chap)
-                                    target_u = (canon_t.get('url') if canon_t else None) or getattr(self, '_current_crawling_url', None)
-                                    if target_u and target_u.startswith('http'):
-                                        try:
-                                            active_driver.get(target_u)
-                                            self.log(f"   🌐 Đã nạp lại {chap_label} trên trình duyệt mới: {target_u}")
-                                        except Exception:
-                                            pass
-                                continue
-                            self.log(f"   🔍 [Kiểm tra lần {check_count} - {int(elapsed)}s] {chap_label} chưa mở ({fail_reason}), đợi thêm 10s... (Còn ~{remaining}s sẽ tự thả)")
-                    except Exception:
-                        pass
-
-                # Nếu đã hết 3-5 phút chờ thì thả để thử tải lại/cào tiếp
-                if elapsed >= delay_seconds:
-                    if self.is_paused and not getattr(self, 'is_stopped', False):
-                        self.log(f"⏱️ Đã hết thời gian đợi ({delay_minutes:.1f} phút). Tự động tiếp tục để tải lại {chap_label}...")
-                        self.safe_emit_run_on_main(self.toggle_pause)
-                    return
-
-        poll_thread = threading.Thread(target=_smart_poll_worker, daemon=True)
-        poll_thread.start()
-
-    # --- QUẢN LÝ SESSION TRÌNH DUYỆT (để reconnect khi khởi động lại tool) ---
-    DEBUGGER_PORT = 9222
-
-    def clean_profile_locks(self, profile_dir):
-        """Xóa sạch các file khóa SingletonLock của Chrome/Edge khi bị crash hoặc máy ngủ dậy."""
-        if not profile_dir or not os.path.exists(profile_dir):
-            return
-        for lock_name in ['SingletonLock', 'SingletonCookie', 'SingletonSocket', 'lockfile']:
-            lp = os.path.join(profile_dir, lock_name)
-            if os.path.exists(lp):
+        if not getattr(self, '_lap_ho_lookup_done', False):
+            book_name = ''
+            try:
+                if hasattr(self, 'novel_name_entry') and self.novel_name_entry:
+                    book_name = self.novel_name_entry.text().strip()
+            except Exception:
+                pass
+            if not book_name:
                 try:
-                    os.remove(lp)
+                    book_name = str(driver.execute_script("return (window.bookinfo && window.bookinfo.name) || document.title || '';") or '').strip()
                 except Exception:
                     pass
+            self.find_stv_lap_ho_source(driver, book_name, current_host=tgt_h, current_bookid=tgt_b)
 
-    def free_debugging_port_and_lock(self, port, profile_dir=None, browser_name="chrome"):
-        """Giải phóng cổng debugging và dọn tiến trình zombie giữ lock profile."""
-        import subprocess
-        if profile_dir:
-            self.clean_profile_locks(profile_dir)
+        if not getattr(self, '_lap_ho_source', None):
+            return None
+
+        canon_target = self.find_canonical_chapter(current_chap) if hasattr(self, 'find_canonical_chapter') else None
+        exp_title = canon_target.get('title', '') if canon_target else ''
+        lh_chap = self.match_lap_ho_chapter(current_chap, expected_title=exp_title)
+        if not lh_chap or not lh_chap.get('url'):
+            return None
+
+        if not hasattr(self, '_lap_ho_used_cids') or self._lap_ho_used_cids is None:
+            self._lap_ho_used_cids = set()
+        lh_cid = str(lh_chap.get('cid', '')).strip()
+        if lh_cid:
+            self._lap_ho_used_cids.add(lh_cid)
+        if visited_cids is not None and canon_target and canon_target.get('cid'):
+            visited_cids.add(str(canon_target['cid']).strip())
+
+        self._active_lap_ho_chap = lh_chap
+        self.log(f"🔄 [LẤP HỐ]: Chương {current_chap} bị khóa bên nguồn chính -> Tự động lấy từ bản (Lấp hố): {lh_chap.get('title', '')} ({lh_chap['url']})")
+        return lh_chap
+
+
+
+# =====================================================================
+# MODULE: tientrinh/caodulieu.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Mixin động cơ cào truyện chính (Scraper Engine) cho SangTacViet.
+"""
+
+import os
+import sys
+import time
+import random
+import re
+import json
+import socket
+import threading
+import urllib.parse
+import urllib3
+import gc
+from bs4 import BeautifulSoup
+
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import (
+    WebDriverException,
+    TimeoutException,
+    NoSuchElementException,
+    InvalidSessionIdException,
+)
+
+from PyQt6.QtWidgets import (
+    QMessageBox,
+    QDialog,
+    QVBoxLayout,
+    QLabel,
+    QPushButton,
+    QGroupBox,
+    QLineEdit,
+    QHBoxLayout,
+    QTextEdit,
+)
+from PyQt6.QtCore import Qt, QTimer
+
+
+
+class ScraperEngineMixin:
+    """Mixin chứa toàn bộ thuật toán cào, giải mã font, phân tích chương và điều phối tiến trình STV."""
+
+    def set_scraping_ui_state(self, is_scraping: bool):
+        """Cập nhật trạng thái hiển thị của nút Bắt đầu cào khi đang chạy hoặc kết thúc."""
+        if hasattr(self, 'run_btn') and self.run_btn:
+            if is_scraping:
+                self.run_btn.setEnabled(False)
+                self.run_btn.setText("⏳ ĐANG CÀO...")
+            else:
+                self.run_btn.setEnabled(True)
+                self.run_btn.setText("🚀 BẮT ĐẦU CÀO")
+
+    @staticmethod
+    def build_transmode_js(raw_chinese: bool) -> str:
+        """Tạo đoạn JS thiết lập cookie transmode ('chinese' để tắt dịch, 'vietphrase' để bật dịch)."""
+        mode = "chinese" if raw_chinese else "vietphrase"
+        return (
+            f"let targetMode = '{mode}';"
+            "let curMatch = document.cookie.match(/(?:^|;\\s*)transmode=([^;]*)/);"
+            "let curMode = curMatch ? curMatch[1] : '';"
+            "if (typeof settransmode === 'function') { settransmode(targetMode, true); }"
+            "else {"
+            "  let d = new Date(); d.setTime(d.getTime() + 365*24*60*60*1000);"
+            "  document.cookie = 'transmode=' + targetMode + ';expires=' + d.toUTCString() + ';path=/';"
+            "}"
+            "return curMode !== targetMode;"
+        )
+
+    def apply_stv_transmode(self, driver, raw_chinese=None):
+        """Áp dụng chế độ tắt dịch Raw Trung (transmode=chinese) hoặc dịch Vietphrase trên SangTacViet."""
+        if not driver:
+            return False
+        if raw_chinese is None:
+            raw_chinese = bool(getattr(self, 'raw_chinese_var', None) and self.raw_chinese_var.get())
         try:
-            res = subprocess.run(f"netstat -ano | findstr :{port}", shell=True, capture_output=True, text=True)
-            pids = set()
-            for line in res.stdout.strip().splitlines():
-                parts = line.split()
-                if len(parts) >= 5 and f":{port}" in parts[1] and parts[3] in ("LISTENING", "ESTABLISHED", "CLOSE_WAIT"):
-                    pids.add(parts[-1])
-            for pid in pids:
-                if pid and pid != "0":
-                    # Dùng cờ /T để diệt toàn bộ process tree (renderer, gpu, utility), tránh đọng zombie treo máy
-                    subprocess.run(f"taskkill /F /T /PID {pid}", shell=True, capture_output=True)
+            cur_u = (driver.current_url or '').lower()
+            if 'sangtacviet' not in cur_u:
+                return False
+            changed = bool(driver.execute_script(self.build_transmode_js(raw_chinese)))
+            if raw_chinese:
+                self.log("🇨🇳 Chế độ: [X] 'Cào Raw Trung (tắt dịch STV)' BẬT (transmode=chinese) -> Giữ nguyên văn bản tiếng Trung gốc.")
+                if changed:
+                    try:
+                        if driver.execute_script("return !!document.getElementById('bookchapnameholder');"):
+                            driver.refresh()
+                            self.wait_for_page(2.0)
+                    except Exception:
+                        pass
+            return changed
         except Exception:
-            pass
-        if profile_dir:
-            self.clean_profile_locks(profile_dir)
-
-    def safe_quit_driver(self, driver=None, timeout=2.5):
-        """Đóng trình duyệt an toàn trong luồng riêng kèm timeout, chống tuyệt đối treo đơ giao diện."""
-        target_driver = driver if driver is not None else getattr(self, 'driver', None)
-        if driver is None or target_driver == getattr(self, 'driver', None):
-            self.driver = None
-
-        if not target_driver:
-            self.clear_browser_session()
-            return
-
-        debug_port = getattr(self, 'current_debug_port', None) or getattr(self, 'DEBUGGER_PORT', 9222)
-        profile_dir = getattr(self, 'current_profile_dir', None)
-        if not profile_dir and hasattr(self, 'get_active_profile_path'):
-            try:
-                b_name = getattr(self, 'current_browser', 'Edge')
-                profile_dir = self.get_active_profile_path(b_name)
-            except Exception:
-                pass
-
-        service_pid = None
-        try:
-            if hasattr(target_driver, 'service') and getattr(target_driver.service, 'process', None):
-                service_pid = target_driver.service.process.pid
-        except Exception:
-            pass
-
-        def _do_quit():
-            try:
-                target_driver.quit()
-            except Exception:
-                pass
-
-        t = threading.Thread(target=_do_quit, daemon=True)
-        t.start()
-        t.join(timeout=timeout)
-
-        # Nếu driver.quit() bị treo quá timeout, cưỡng chế đóng service process
-        if t.is_alive() and service_pid:
-            try:
-                import subprocess
-                subprocess.run(f"taskkill /F /T /PID {service_pid}", shell=True, capture_output=True)
-            except Exception:
-                pass
-
-        # Giải phóng port và dọn dẹp lock/zombie
-        try:
-            self.free_debugging_port_and_lock(debug_port, profile_dir)
-        except Exception:
-            pass
-
-        self.clear_browser_session()
-
-    def _find_free_port(self, start_port=9222):
-        """Tìm port trống bắt đầu từ start_port"""
-        for port in range(start_port, start_port + 100):
-            try:
-                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                    s.settimeout(0.05)
-                    result = s.connect_ex(('127.0.0.1', port))
-                    if result != 0:  # Port trống
-                        return port
-            except:
-                continue
-        return start_port  # fallback
-
-    def save_browser_session(self, port, browser_type):
-        """Lưu thông tin session trình duyệt ra file để reconnect sau"""
-        try:
-            os.makedirs(get_caidataudio_dir(), exist_ok=True)
-            data = {
-                "debugger_port": port,
-                "browser_type": browser_type,
-            }
-            session_file = os.path.join(get_caidataudio_dir(), "browser_session.json")
-            with open(session_file, "w", encoding="utf-8") as f:
-                json.dump(data, f)
-        except Exception:
-            pass
-
-    def clear_browser_session(self):
-        """Xóa file session khi không còn trình duyệt"""
-        try:
-            session_file = os.path.join(get_caidataudio_dir(), "browser_session.json")
-            if os.path.exists(session_file):
-                os.remove(session_file)
-        except Exception:
-            pass
-
-    def _is_port_active(self, port):
-        """Kiểm tra xem port có đang được sử dụng không (= trình duyệt còn chạy)"""
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                s.settimeout(0.05)
-                return s.connect_ex(('127.0.0.1', port)) == 0
-        except:
             return False
 
-    def try_reconnect_browser(self):
-        """Thử kết nối lại trình duyệt cũ qua Remote Debugging Port.
-        Trả về (driver, session_info) nếu thành công, (None, None) nếu thất bại."""
-        session_file = os.path.join(get_caidataudio_dir(), "browser_session.json")
-        if not os.path.exists(session_file):
-            return None, None
-        try:
-            with open(session_file, "r", encoding="utf-8") as f:
-                session = json.load(f)
-            port = session.get("debugger_port", self.DEBUGGER_PORT)
-            browser_type = session.get("browser_type", "Edge")
-
-            # Kiểm tra port còn active không
-            if not self._is_port_active(port):
-                self.clear_browser_session()
-                return None, None
-
-            # Thử kết nối qua debuggerAddress
-            if browser_type == "Firefox":
-                # Firefox không hỗ trợ debuggerAddress kiểu Chromium
-                self.clear_browser_session()
-                return None, None
-            elif browser_type == "Chrome" or browser_type == "Tùy chỉnh (.exe)":
-                options = ChromeOptions()
-                options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
-                driver = webdriver.Chrome(options=options)
-            else:  # Edge
-                options = EdgeOptions()
-                options.add_experimental_option("debuggerAddress", f"127.0.0.1:{port}")
-                driver = webdriver.Edge(options=options)
-
-            # Ping để chắc chắn driver hoạt động
-            _ = driver.current_url
-            self._inject_cdp_evasions(driver)
-            return driver, session
-        except Exception:
-            self.clear_browser_session()
-            return None, None
-
-    def _inject_cdp_evasions(self, driver):
-        """Tiêm script CDP ẩn webdriver và bắt/ghi đè window.alert để tránh bị đơ trình duyệt và bắt mã lỗi 4002/captcha."""
-        if not driver:
-            return
-        cdp_script = """
-            try {
-                Object.defineProperty(navigator, "webdriver", {get: () => undefined});
-            } catch(e) {}
-            window.lastAlertMsg = '';
-            if (!window.originalAlert) {
-                window.originalAlert = window.alert;
-                window.alert = function(msg) {
-                    window.lastAlertMsg = String(msg || '');
-                    console.log('[Intercepted Alert]', msg);
-                };
-            }
-        """
-        try:
-            driver.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {
-                'source': cdp_script
-            })
-        except Exception:
-            pass
-
-    def create_driver(self):
-        # Tìm port trống cho remote debugging
-        debug_port = self._find_free_port(self.DEBUGGER_PORT)
-        
-        # Hàm hỗ trợ áp dụng cấu hình proxy và DNS
-        def apply_network_options(opt, is_firefox=False):
-            # Nếu mode là Proxy Thủ Công, ta áp dụng manual proxy qua options
-            mode = getattr(self, 'network_mode_var', MockVar("")).get()
-            if "Proxy" in mode:
-                proxy = self.proxy_var.get().strip()
-                if proxy:
-                    if is_firefox:
-                        opt.set_preference("network.proxy.type", 1)
-                        host_port = proxy.split(":")
-                        if len(host_port) >= 2:
-                            opt.set_preference("network.proxy.http", host_port[0])
-                            opt.set_preference("network.proxy.http_port", int(host_port[1]))
-                            opt.set_preference("network.proxy.ssl", host_port[0])
-                            opt.set_preference("network.proxy.ssl_port", int(host_port[1]))
-                    else:
-                        opt.add_argument(f"--proxy-server={proxy}")
-                    
-            if not is_firefox:
-                if "Proton VPN" not in mode:
-                    opt.add_argument("--host-resolver-rules=MAP sangtacviet.pro 103.82.20.93, MAP sangtacviet.com 103.82.20.93, MAP sangtacviet.vip 103.82.20.93")
-
-            dns_type = self.dns_var.get()
-            doh_url = ""
-            if dns_type == "Google (8.8.8.8, 8.8.4.4)":
-                doh_url = "https://dns.google/dns-query"
-            elif dns_type == "Cloudflare (1.1.1.1)":
-                doh_url = "https://cloudflare-dns.com/dns-query"
-            elif dns_type == "AdGuard (Chặn QC)":
-                doh_url = "https://dns.adguard-dns.com/dns-query"
-            elif dns_type == "Tùy chỉnh DoH URL...":
-                doh_url = self.custom_dns_var.get().strip()
-
-            if doh_url:
-                if is_firefox:
-                    opt.set_preference("network.trr.mode", 2)
-                    opt.set_preference("network.trr.uri", doh_url)
-                else:
-                    opt.add_argument("--secure-dns-mode=secure")
-                    opt.add_argument(f"--secure-dns-templates={doh_url}")
-
-        if self.current_browser == "Tùy chỉnh (.exe)":
-            custom_path = self.custom_browser_path_var.get()
-            if not custom_path or not os.path.exists(custom_path):
-                self.log("❌ Lỗi: Chưa chọn hoặc không tìm thấy file .exe của trình duyệt tùy chỉnh.")
-                return None
-                
-            options = ChromeOptions()
-            options.binary_location = custom_path
-            options.page_load_strategy = 'eager'
-            
-            profile_dir = self.get_active_profile_path("Custom")
-            options.add_argument(f"--user-data-dir={profile_dir}")
-            
-            if self.headless_var.get(): options.add_argument("--headless") 
-            apply_network_options(options)
-            
-            options.add_argument("--disable-blink-features=AutomationControlled")
-            options.add_experimental_option("excludeSwitches", ["enable-automation"])
-            options.add_experimental_option('useAutomationExtension', False)
-            options.add_argument("--disable-gpu")
-            options.add_argument("--no-sandbox")
-            options.add_argument("--log-level=3")
-            options.add_argument("window-size=1280,720")
-            options.add_argument(f"--remote-debugging-port={debug_port}")
-            driver = webdriver.Chrome(options=options)
-            self._inject_cdp_evasions(driver)
-            self.save_browser_session(debug_port, self.current_browser)
-            return driver
-        elif self.current_browser == "Chrome":
-            options = ChromeOptions()
-            options.page_load_strategy = 'eager'
-            
-            profile_dir = self.get_active_profile_path("Chrome")
-            self.clean_profile_locks(profile_dir)
-            options.add_argument(f"--user-data-dir={profile_dir}")
-            if self.headless_var.get(): options.add_argument("--headless") 
-            apply_network_options(options)
-            
-            options.add_argument("--disable-blink-features=AutomationControlled")
-            options.add_experimental_option("excludeSwitches", ["enable-automation"])
-            options.add_experimental_option('useAutomationExtension', False)
-            options.add_argument("--disable-gpu")
-            options.add_argument("--no-sandbox")
-            options.add_argument("--log-level=3")
-            options.add_argument("window-size=1280,720")
-            options.add_argument(f"--remote-debugging-port={debug_port}")
-            # Tắt hoàn toàn tính năng Prerender / Background New Tab của Edge để không tự sinh tab ntp.msn.com ngầm
-            options.add_argument("--disable-features=msEdgeNewTabPagePrerender,msEdgePreloadNewTabPage,msEdgePreloadTab,msEdgeStartupBoost")
-            options.add_argument("--no-first-run")
-            options.add_argument("--no-default-browser-check")
-            options.add_argument("--disable-backgrounding-occluded-windows")
-            try:
-                driver = webdriver.Chrome(options=options)
-            except Exception as e:
-                err_str = str(e).lower()
-                if "session not created" in err_str or "instance exited" in err_str or "singletonlock" in err_str:
-                    self.log("⚠️ Phát hiện tiến trình Chrome cũ đang khóa Profile/Port. Đang tự động giải phóng và thử lại...")
-                    self.free_debugging_port_and_lock(debug_port, profile_dir, "chrome")
-                    import time
-                    time.sleep(1.2)
-                    debug_port = self._find_free_port(self.DEBUGGER_PORT + 1)
-                    for arg in list(options.arguments):
-                        if arg.startswith("--remote-debugging-port="):
-                            options.arguments.remove(arg)
-                    options.add_argument(f"--remote-debugging-port={debug_port}")
-                    driver = webdriver.Chrome(options=options)
-                else:
-                    raise e
-            self._inject_cdp_evasions(driver)
-            self.save_browser_session(debug_port, self.current_browser)
-            return driver
-        elif self.current_browser == "Firefox":
-            from selenium.webdriver.firefox.options import Options as FirefoxOptions
-            options = FirefoxOptions()
-            options.page_load_strategy = 'eager'
-            
-            profile_dir = self.get_active_profile_path("Firefox")
-            os.makedirs(profile_dir, exist_ok=True)
-            options.set_preference("profile", profile_dir)
-            options.add_argument("-profile")
-            options.add_argument(profile_dir)
-            
-            if self.headless_var.get(): options.add_argument("--headless")
-            apply_network_options(options, is_firefox=True)
-            
-            options.set_preference("dom.webdriver.enabled", False)
-            options.set_preference('useAutomationExtension', False)
-            driver = webdriver.Firefox(options=options)
-            # Firefox không hỗ trợ reconnect qua debuggerAddress
-            return driver
-        else:
-            options = EdgeOptions()
-            options.page_load_strategy = 'eager'
-            
-            profile_dir = self.get_active_profile_path("Edge")
-            self.clean_profile_locks(profile_dir)
-            options.add_argument(f"--user-data-dir={profile_dir}")
-            if self.headless_var.get(): options.add_argument("--headless")
-            apply_network_options(options)
-            
-            options.add_argument("--disable-blink-features=AutomationControlled")
-            options.add_experimental_option("excludeSwitches", ["enable-automation"])
-            options.add_experimental_option('useAutomationExtension', False)
-            options.add_argument("--disable-gpu")
-            options.add_argument("--no-sandbox")
-            options.add_argument("--log-level=3")
-            options.add_argument("window-size=1280,720")
-            options.add_argument(f"--remote-debugging-port={debug_port}")
-            # Tắt hoàn toàn tính năng Prerender / Background New Tab của Edge để không tự sinh tab ntp.msn.com ngầm
-            options.add_argument("--disable-features=msEdgeNewTabPagePrerender,msEdgePreloadNewTabPage,msEdgePreloadTab,msEdgeStartupBoost")
-            options.add_argument("--no-first-run")
-            options.add_argument("--no-default-browser-check")
-            options.add_argument("--disable-backgrounding-occluded-windows")
-            try:
-                driver = webdriver.Edge(options=options)
-            except Exception as e:
-                err_str = str(e).lower()
-                if "session not created" in err_str or "instance exited" in err_str or "singletonlock" in err_str:
-                    self.log("⚠️ Phát hiện tiến trình Edge cũ đang khóa Profile/Port. Đang tự động giải phóng và thử lại...")
-                    self.free_debugging_port_and_lock(debug_port, profile_dir, "edge")
-                    import time
-                    time.sleep(1.2)
-                    debug_port = self._find_free_port(self.DEBUGGER_PORT + 1)
-                    for arg in list(options.arguments):
-                        if arg.startswith("--remote-debugging-port="):
-                            options.arguments.remove(arg)
-                    options.add_argument(f"--remote-debugging-port={debug_port}")
-                    driver = webdriver.Edge(options=options)
-                else:
-                    raise e
-            self._inject_cdp_evasions(driver)
-            self.save_browser_session(debug_port, self.current_browser)
-            return driver
-
-    def get_or_create_driver(self, is_initial=False):
-        """Lấy trình duyệt hiện tại, thử reconnect trình duyệt cũ, hoặc tạo mới"""
-        # 1. Nếu driver hiện tại còn sống → kiểm tra xem có khớp cấu hình không, dùng luôn nếu khớp
-        if self.driver:
-            # Kiểm tra xem user có đổi trình duyệt trên UI không
-            ui_browser = getattr(self, 'current_browser', self.browser_var.get()).lower()
-            if "edge" in ui_browser: ui_browser = "msedge"
-            elif "tùy chỉnh" in ui_browser: ui_browser = "chrome"
-            
-            try:
-                driver_name = self.driver.name.lower()
-                if "edge" in driver_name: driver_name = "msedge"
-                if driver_name != ui_browser:
-                    self.log(f"🔄 Đã phát hiện đổi trình duyệt sang {self.browser_var.get()}. Đang đóng trình duyệt cũ...")
-                    self.safe_quit_driver()
-                else:
-                    _ = self.driver.current_url
-                    return self.driver
-            except:
-                self.log("⚠️ Trình duyệt cũ đã mất kết nối hoặc bị đóng.")
-                self.driver = None
-
-        # 2. Quét các trình duyệt cũ đang chạy trên các port debugging (Chỉ khi khởi động)
-        if is_initial:
-            def scan_active_browsers():
-                import urllib.request
-                import concurrent.futures
-                
-                def check_port(port):
-                    if self._is_port_active(port):
-                        try:
-                            req = urllib.request.Request(f"http://127.0.0.1:{port}/json/list", headers={'User-Agent': 'Mozilla/5.0'})
-                            with urllib.request.urlopen(req, timeout=0.2) as response:
-                                data = json.loads(response.read().decode('utf-8'))
-                                current_url = "Tab trống"
-                                for tab in data:
-                                    if tab.get('type') == 'page' and tab.get('url') and not tab['url'].startswith('devtools://'):
-                                        current_url = tab['url']
-                                        break
-                                return {"port": port, "url": current_url}
-                        except:
-                            pass
-                    return None
-
-                active = []
-                with concurrent.futures.ThreadPoolExecutor(max_workers=20) as executor:
-                    results = executor.map(check_port, range(self.DEBUGGER_PORT, self.DEBUGGER_PORT + 20))
-                    for r in results:
-                        if r: active.append(r)
-                return active
-
-            active_browsers = scan_active_browsers()
-            if active_browsers:
-                user_choice_event = threading.Event()
-                user_choice = {"port": None}
-                
-                def show_browser_list_dialog():
-                    from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QListWidget, QHBoxLayout, QPushButton, QMessageBox
-                    dialog = QDialog(self)
-                    dialog.setWindowTitle("Phát hiện trình duyệt vô chủ")
-                    dialog.resize(500, 250)
-                    layout = QVBoxLayout(dialog)
-                    layout.addWidget(QLabel("🔍 Quét thấy các trình duyệt đang mở ở chế độ gỡ lỗi (Debugging):"))
-                    
-                    list_widget = QListWidget()
-                    for b in active_browsers:
-                        list_widget.addItem(f"Port {b['port']} - {b['url'][:60]}...")
-                    layout.addWidget(list_widget)
-                    if active_browsers:
-                        list_widget.setCurrentRow(0)
-                    
-                    btn_layout = QHBoxLayout()
-                    btn_use = QPushButton("🔄 Dùng trình duyệt đã chọn")
-                    btn_new = QPushButton("🆕 Tạo trình duyệt mới")
-                    
-                    btn_use.setStyleSheet("background-color: #4CAF50; color: white; padding: 5px;")
-                    btn_new.setStyleSheet("background-color: #f44336; color: white; padding: 5px;")
-                    
-                    btn_layout.addWidget(btn_use)
-                    btn_layout.addWidget(btn_new)
-                    layout.addLayout(btn_layout)
-                    
-                    def on_use():
-                        idx = list_widget.currentRow()
-                        if idx >= 0:
-                            user_choice["port"] = active_browsers[idx]["port"]
-                            dialog.accept()
-                        else:
-                            QMessageBox.warning(dialog, "Lỗi", "Vui lòng chọn 1 trình duyệt trong danh sách!")
-                    
-                    def on_new():
-                        user_choice["port"] = None
-                        dialog.reject()
-                        
-                    btn_use.clicked.connect(on_use)
-                    btn_new.clicked.connect(on_new)
-                    
-                    dialog.exec()
-                    user_choice_event.set()
-                    
-                self.safe_emit_run_on_main(show_browser_list_dialog)
-                user_choice_event.wait()
-                
-                selected_port = user_choice["port"]
-                if selected_port:
-                    browser_type = getattr(self, 'current_browser', self.browser_var.get())
-                    self.log(f"🔄 Đang kết nối lại trình duyệt cũ ở Port {selected_port}...")
-                    try:
-                        if browser_type == "Chrome" or browser_type == "Tùy chỉnh (.exe)":
-                            options = ChromeOptions()
-                            options.add_experimental_option("debuggerAddress", f"127.0.0.1:{selected_port}")
-                            reconnected_driver = webdriver.Chrome(options=options)
-                        elif browser_type == "Firefox":
-                            self.log("⚠️ Firefox không hỗ trợ kết nối lại. Sẽ tạo mới.")
-                            reconnected_driver = None
-                        else:
-                            options = EdgeOptions()
-                            options.add_experimental_option("debuggerAddress", f"127.0.0.1:{selected_port}")
-                            reconnected_driver = webdriver.Edge(options=options)
-                            
-                        if reconnected_driver:
-                            self._inject_cdp_evasions(reconnected_driver)
-                            self.log("✅ Đã kết nối lại trình duyệt cũ thành công!")
-                            self.driver = reconnected_driver
-                            self.save_browser_session(selected_port, browser_type)
-                            return self.driver
-                    except Exception as e:
-                        self.log(f"❌ Lỗi kết nối lại: {e}")
-                else:
-                    self.log("🆕 Bỏ qua các trình duyệt cũ và tạo mới (không đóng để tránh ảnh hưởng tool khác)...")
-                    self.clear_browser_session()
-
-        # 3. Tạo trình duyệt mới (logic gốc)
-        # LUÔN CẬP NHẬT LẠI THIẾT LẬP TỪ GIAO DIỆN TRƯỚC KHI TẠO MỚI (Trình duyệt, VPN...)
-        self.current_browser = self.browser_var.get()
-        vpn_active = "Proton VPN" in self.network_mode_var.get()
-        
-        if vpn_active:
-            self.log(f"⏳ Đang khởi động trình duyệt {self.current_browser} với VPN...")
-        else:
-            self.log(f"⏳ Đang khởi động trình duyệt {self.current_browser}...")
-        try:
-            self.driver = self.create_driver()
-        except Exception as e:
-            self.log(f"❌ Lỗi khởi động {self.current_browser}: {e}. Đang dọn dẹp và thử lại...")
-            p_path = self.get_active_profile_path(self.current_browser)
-            self.free_debugging_port_and_lock(self.DEBUGGER_PORT, p_path, self.current_browser.lower())
-            import time
-            time.sleep(1.5)
-            try:
-                self.driver = self.create_driver()
-            except Exception as e_retry:
-                self.log(f"❌ Thử lại {self.current_browser} thất bại: {e_retry}. Thử chuyển qua Edge...")
-                prev_b = self.current_browser
-                self.current_browser = "Edge"
-                if hasattr(self, 'browser_var'):
-                    self.browser_var.set("Edge")
-                if hasattr(self, 'browser_combo'):
-                    self.safe_emit_run_on_main(lambda: self.browser_combo.setCurrentText("Edge"))
-                
-                # Tự động đồng bộ profile sang edge
-                edge_prof = getattr(self, 'browser_profiles', {}).get("Edge", "edge")
-                if hasattr(self, 'profile_var'):
-                    self.profile_var.set(edge_prof)
-                self.safe_emit_run_on_main(self.refresh_profile_list)
-                if hasattr(self, 'save_settings'):
-                    try:
-                        self.save_settings()
-                    except Exception:
-                        pass
-                
-                try:
-                    self.driver = self.create_driver()
-                except Exception as e2:
-                    self.log(f"❌ Lỗi: Không thể khởi chạy trình duyệt: {e2}")
-                    self.current_browser = prev_b
-                    return None
-        
-        # Mở tab cài Proton VPN nếu chọn
-        if vpn_active and self.driver:
-            self.log("🌐 Mở tab cài đặt Proton VPN. Vui lòng cài đặt và bật VPN, sau đó cài đặt hoàn tất thì cào tiếp!")
-            try:
-                self.driver.execute_script("window.open('https://chromewebstore.google.com/detail/proton-vpn-fast-secure/jplgfhpmjnbigmhklmmbgecoobifkmpa', '_blank');")
-            except:
-                pass
-        
-        return self.driver
-
-    def refresh_browser_thread(self):
-        """Khởi động luồng làm mới trình duyệt để không đơ UI"""
-        threading.Thread(target=self.refresh_browser_logic, daemon=True).start()
-
-
-    def clear_browser_login(self):
-        if not self.driver:
-            QMessageBox.information(self, "Thông báo", "Trình duyệt chưa được khởi chạy!")
-            return
-        try:
-            self.driver.delete_all_cookies()
-            try:
-                self.driver.execute_script("window.localStorage.clear(); window.sessionStorage.clear();")
-            except: pass
-            self.driver.refresh()
-            self.log("🗑 Đã xóa toàn bộ trạng thái đăng nhập, Cookie và làm mới trang web!")
-            QMessageBox.information(self, "Thành công", "Đã đăng xuất & xóa sạch dữ liệu duyệt web hiện tại!")
-        except Exception as e:
-            self.log(f"❌ Lỗi khi xóa cookie: {e}")
-
-    def load_batch_txt_file(self):
-        """Nạp danh sách link truyện từ file TXT (phân cách bằng dấu phẩy hoặc xuống dòng) để cào hàng loạt."""
-        from PyQt6.QtWidgets import QFileDialog, QMessageBox
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Chọn file TXT chứa danh sách link truyện (cách nhau bởi dấu phẩy hoặc xuống dòng)",
-            "",
-            "Text Files (*.txt);;All Files (*)"
-        )
-        if not file_path or not os.path.exists(file_path):
-            return
-
-        try:
-            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
-                raw_content = f.read()
-
-            raw_items = re.split(r'[,;\n\r]+', raw_content)
-            urls = []
-            for item in raw_items:
-                u = item.strip().strip('"').strip("'")
-                if u:
-                    is_v, ident, _ = is_valid_stv_novel_url(u)
-                    if is_v:
-                        can_u = ident.get('menu_url') or normalize_stv_url(u)
-                        if can_u not in urls:
-                            urls.append(can_u)
-
-            if not urls:
-                QMessageBox.warning(
-                    self,
-                    "Không tìm thấy link hợp lệ",
-                    "Không tìm thấy link truyện SangTacViet hợp lệ nào trong file TXT vừa chọn!\n\n"
-                    "Định dạng mẫu trong file TXT:\n"
-                    "https://sangtacviet.pro/truyen/qidian/1/1051445595/,\n"
-                    "https://sangtacviet.pro/truyen/fanqie/1/7081234567/"
-                )
-                return
-
-            self.batch_queue = urls
-            self.current_batch_index = 0
-            self.is_running_batch = True
-
-            self.log(f"\n📂 [NẠP FILE TXT THÀNH CÔNG] Đã nhận diện {len(urls)} link truyện cần cào:")
-            for idx, u in enumerate(urls, 1):
-                self.log(f"   {idx}. {u}")
-
-            reply = QMessageBox.question(
-                self,
-                "Bắt đầu cào hàng loạt",
-                f"Đã nạp thành công {len(urls)} truyện từ file TXT.\n\n"
-                f"Bạn có muốn BẮT ĐẦU CÀO HÀNG LOẠT LẦN LƯỢT TỪNG TRUYỆN NGAY BÂY GIỜ KHÔNG?\n\n"
-                f"(Tool sẽ tự động cào xong truyện 1 rồi tự chuyển sang truyện 2, 3... cho đến khi hoàn thành toàn bộ file).",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes
-            )
-
-            if reply == QMessageBox.StandardButton.Yes:
-                self.start_batch_crawling()
-            else:
-                self.log("ℹ️ Đã nạp danh sách vào hàng đợi. Bạn có thể bấm 'BẮT ĐẦU CÀO' bất cứ lúc nào.")
-        except Exception as e:
-            QMessageBox.critical(self, "Lỗi đọc file", f"Không thể đọc file TXT: {e}")
-
-    def start_batch_crawling(self):
-        """Khởi động cào truyện hiện tại trong hàng đợi cào hàng loạt."""
-        if not getattr(self, 'batch_queue', None) or len(self.batch_queue) == 0:
-            self.log("⚠️ Hàng đợi cào hàng loạt đang trống!")
-            return
-
-        idx = getattr(self, 'current_batch_index', 0)
-        if idx >= len(self.batch_queue):
-            self.log("🏆 Toàn bộ danh sách cào hàng loạt đã hoàn tất!")
-            self.batch_queue = []
-            self.current_batch_index = -1
-            self.is_running_batch = False
-            return
-
-        target_url = self.batch_queue[idx]
-        self.is_running_batch = True
-        self.log(f"\n" + "="*85)
-        self.log(f"🚀 [CÀO HÀNG LOẠT: TRUYỆN {idx + 1}/{len(self.batch_queue)}]: {target_url}")
-        self.log("="*85)
-
-        self.url_entry.blockSignals(True)
-        self.url_entry.setText(target_url)
-        self._last_checked_url = target_url
-        self.url_entry.blockSignals(False)
-
-        # Tự động nạp thông tin và kích hoạt cào
-        self.load_st_info(auto_start_after=True)
-
-    def check_and_run_next_in_batch(self):
-        """Kiểm tra và tự động chuyển sang truyện tiếp theo khi hoàn thành truyện hiện tại."""
-        if not getattr(self, 'batch_queue', None) or len(self.batch_queue) == 0:
-            return
-
-        self.current_batch_index += 1
-        if self.current_batch_index < len(self.batch_queue):
-            next_url = self.batch_queue[self.current_batch_index]
-            self.log(f"\n" + "="*85)
-            self.log(f"🎉 [CHUYỂN TRUYỆN TIẾP THEO] Hoàn thành truyện {self.current_batch_index}/{len(self.batch_queue)}!")
-            self.log(f"👉 Đang tự động chuyển sang truyện {self.current_batch_index + 1}/{len(self.batch_queue)}: {next_url}")
-            self.log("="*85)
-            from PyQt6.QtCore import QTimer
-            QTimer.singleShot(2500, self.start_batch_crawling)
-        else:
-            self.log(f"\n🏆 [HOÀN TẤT CÀO HÀNG LOẠT] Đã cào xong thành công toàn bộ {len(self.batch_queue)} truyện trong file TXT!")
-            total_done = len(self.batch_queue)
-            self.batch_queue = []
-            self.current_batch_index = -1
-            self.is_running_batch = False
-            from PyQt6.QtWidgets import QMessageBox
-            QMessageBox.information(
-                self,
-                "Cào hàng loạt hoàn tất",
-                f"Chúc mừng! Đã cào thành công toàn bộ {total_done} truyện trong danh sách file TXT."
-            )
-
-    def on_url_changed(self, text):
-        text = text.strip()
-        if not text or len(text) < 8:
-            if hasattr(self, 'url_debounce_timer'):
-                self.url_debounce_timer.stop()
-            if hasattr(self, 'lbl_detect_hint'):
-                self.lbl_detect_hint.hide()
-            if hasattr(self, 'url_entry'):
-                self.url_entry.setStyleSheet("")
-            if not text:
-                self._last_checked_url = ""
-                self._last_invalid_url = ""
-            return
-
-        # Khởi động debounce timer 400ms để không gián đoạn người dùng khi đang gõ
-        if hasattr(self, 'url_debounce_timer'):
-            self.url_debounce_timer.start(400)
-        else:
-            self._check_url_and_prompt()
-
-    def _check_url_and_prompt(self):
-        if hasattr(self, 'url_debounce_timer'):
-            self.url_debounce_timer.stop()
-
-        text = self.url_entry.text().strip() if hasattr(self, 'url_entry') else ""
-        if not text or len(text) < 8:
-            if hasattr(self, 'lbl_detect_hint'):
-                self.lbl_detect_hint.hide()
-            if hasattr(self, 'url_entry'):
-                self.url_entry.setStyleSheet("")
-            return
-
-        is_valid, identity, msg = is_valid_stv_novel_url(text)
-
-        if not is_valid:
-            # 1. THÔNG BÁO LINK KHÔNG HỢP LỆ
-            if hasattr(self, 'url_entry'):
-                self.url_entry.setStyleSheet("QLineEdit { border: 1.5px solid #FF5252; border-radius: 4px; padding: 4px; }")
-            if hasattr(self, 'lbl_detect_hint'):
-                self.lbl_detect_hint.setText(f"⚠️ {msg}")
-                self.lbl_detect_hint.setStyleSheet("color: #FF5252; font-size: 11px; font-weight: bold; padding: 2px;")
-                self.lbl_detect_hint.show()
-            # Ghi log cảnh báo nếu nội dung link thay đổi
-            if getattr(self, "_last_invalid_url", "") != text:
-                self._last_invalid_url = text
-                self.log(f"⚠️ [Kiểm tra Link]: {msg}")
-            # Tuyệt đối KHÔNG hiện popup khi link chưa đúng
-            return
-
-        # 2. LINK HỢP LỆ SANGTACVIET
-        self._last_invalid_url = ""
-        host = identity.get('host', '').upper()
-        bookid = identity.get('bookid', '')
-        cid = identity.get('cid')
-        menu_url = identity.get('menu_url', text)
-        canon_url = normalize_stv_url(text)
-
-        # Tự động chuẩn hóa hiển thị trên ô nhập nếu thiếu giao thức https://
-        if not text.startswith("http") and canon_url:
-            self.url_entry.blockSignals(True)
-            self.url_entry.setText(canon_url)
-            self.url_entry.blockSignals(False)
-
-        # Viền xanh lá và thông báo nhận diện thành công
-        if hasattr(self, 'url_entry'):
-            self.url_entry.setStyleSheet("QLineEdit { border: 1.5px solid #4CAF50; border-radius: 4px; padding: 4px; }")
-        if hasattr(self, 'lbl_detect_hint'):
-            cid_txt = f" | Mở Chương ID: {cid}" if cid else ""
-            self.lbl_detect_hint.setText(f"✅ Đã nhận diện link truyện STV [Nguồn: {host} | ID: {bookid}{cid_txt}]")
-            self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;")
-            self.lbl_detect_hint.show()
-
-        # 3. KIỂM TRA LINK MỚI ĐỂ HIỆN POPUP BẮT ĐẦU
-        last_url = getattr(self, "_last_checked_url", "")
-        # Nếu link này trùng với link đã hỏi trước đó -> không hiện lại popup làm phiền
-        if last_url and (last_url == menu_url or last_url == canon_url or last_url == text):
-            return
-
-        self._last_checked_url = menu_url
-
-        if hasattr(self, 'reset_crawler_session_state'):
-            self.reset_crawler_session_state(clear_organizer=True)
-        
-        # Nếu đang trong tiến trình cào hàng loạt tự động, không hiện popup hỏi mà để hệ thống tự chạy
-        if getattr(self, 'is_running_batch', False) or getattr(self, 'is_auto_start_mode', False):
-            return
-
-        # Hiện popup hỏi 1 câu duy nhất:
-        msg_box = QMessageBox(self)
-        msg_box.setWindowTitle(f"🚀 Bắt đầu cào truyện SangTacViet [{host}]")
-        msg_box.setIcon(QMessageBox.Icon.Question)
-
-        detail_cid = f"\n• 📍 Chương chỉ định: ID {cid}" if cid else ""
-        msg_box.setText(
-            f"🎉 Đã nhận diện thành công link truyện SangTacViet:\n"
-            f"• 🏷️ Nguồn truyện: {host}\n"
-            f"• 🆔 Mã truyện (BookID): {bookid}{detail_cid}\n"
-            f"• 🔗 Link Menu chuẩn: {menu_url}\n\n"
-            f"Bạn có muốn BẮT ĐẦU CÀO TỰ ĐỘNG TỪ A-Z NGAY KHÔNG?\n\n"
-            f"• 🚀 BẮT ĐẦU CÀO NGAY: Tool tự động nạp thông tin, tự kiểm tra cào mới / cào nối tiếp và cào liên tục đến khi hết truyện mà không hỏi thêm gì nữa.\n"
-            f"• ✏️ SỬA THỦ CÔNG: Chỉ nạp thông tin lên giao diện để bạn chỉnh sửa rồi tự bấm 'Bắt Đầu Cào' thủ công."
-        )
-        btn_auto = msg_box.addButton("🚀 BẮT ĐẦU CÀO NGAY (TỰ ĐỘNG)", QMessageBox.ButtonRole.YesRole)
-        btn_manual = msg_box.addButton("✏️ Sửa thủ công thông tin", QMessageBox.ButtonRole.NoRole)
-        btn_cancel = msg_box.addButton("❌ Hủy", QMessageBox.ButtonRole.RejectRole)
-        msg_box.setDefaultButton(btn_auto)
-
-        msg_box.exec()
-        clicked = msg_box.clickedButton()
-
-        if clicked == btn_auto:
-            self.log(f"🚀 [Chế độ tự động]: Bắt đầu cào tự động từ A-Z cho: {menu_url}")
-            self.load_st_info(auto_start_after=True)
-        elif clicked == btn_manual:
-            self.log("✏️ [Chế độ thủ công]: Nạp thông tin truyện lên giao diện để người dùng chỉnh sửa...")
-            self.load_st_info(auto_start_after=False)
-        else:
-            self.log("ℹ️ Đã đóng hộp thoại. Bạn có thể bấm '🔄 Tải Thông Tin' hoặc '🚀 Bắt Đầu Cào' bất cứ lúc nào.")
-
-    def load_st_info(self, auto_start_after=False):
-        url = self.url_entry.text().strip()
-        is_valid, identity, err_msg = is_valid_stv_novel_url(url)
-        if not is_valid:
-            QMessageBox.warning(
-                self,
-                "Link không hợp lệ",
-                f"Không thể tải thông tin truyện:\n{err_msg}\n\n"
-                f"Vui lòng nhập đúng đường link truyện SangTacViet (Dạng: https://sangtacviet.pro/truyen/<nguồn>/<id>/)!"
-            )
-            return
-            
-        def task():
-            self.safe_emit_run_on_main(lambda: self.btn_load_info.setEnabled(False))
-            self.safe_emit_run_on_main(lambda: self.btn_load_info.setText("Đang tải..."))
-            self.log("⏳ Đang mở trình duyệt để lấy thông tin truyện...")
-            try:
-                # KHÓA DANH TÍNH NGUỒN TRUYỆN ĐƯỢC CHỈ ĐỊNH
-                self.target_source_identity = identity or extract_stv_novel_identity(url)
-                
-                driver = self.get_or_create_driver(is_initial=True)
-                if not driver: return
-                driver.get(url)
-                time.sleep(4)
-                
-                # Check login status
-                is_logged_in = driver.execute_script("return document.getElementById('tm-user-avatar') !== null")
-                if not is_logged_in:
-                    user = self.user_entry.text().strip()
-                    pwd = self.pwd_entry.text().strip()
-                    if user and pwd:
-                        self.log(f"🔑 Chưa đăng nhập! Đang tự động đăng nhập với tài khoản {user}...")
-                        driver.execute_script('''
-                            if (typeof openloginmodal === 'function') {
-                                openloginmodal();
-                            } else {
-                                let btn = document.querySelector('a[onclick*="openloginmodal"]');
-                                if (btn) btn.click();
-                            }
-                        ''')
-                        time.sleep(2)
-                        driver.execute_script(f'''
-                            let u = document.querySelector('input[name="user"]');
-                            let p = document.querySelector('input[name="psw"]');
-                            if (u && p) {{
-                                u.value = "{user}";
-                                p.value = "{pwd}";
-                                u.dispatchEvent(new Event('input', {{bubbles:true}}));
-                                p.dispatchEvent(new Event('input', {{bubbles:true}}));
-                                if (typeof loginstv === "function") {{
-                                    loginstv();
-                                }} else {{
-                                    let enterEvent = new KeyboardEvent('keyup', {{keyCode: 13}});
-                                    p.dispatchEvent(enterEvent);
-                                }}
-                            }}
-                        ''')
-                        time.sleep(3)
-                        is_logged_in = driver.execute_script("return document.getElementById('tm-user-avatar') !== null")
-                        
-                        if not is_logged_in:
-                            self.log("⚠️ Đang chờ xử lý Captcha... Vui lòng tự tick Captcha trên trình duyệt nếu có! (Chờ tối đa 30s)")
-                            for _ in range(30):
-                                time.sleep(1)
-                                if driver.execute_script("return document.getElementById('tm-user-avatar') !== null"):
-                                    is_logged_in = True
-                                    break
-                                    
-                        if is_logged_in:
-                            self.log("✅ Đăng nhập thành công!")
-                        else:
-                            self.log("⚠️ Đăng nhập tự động thất bại (hoặc hết hạn chờ Captcha), vui lòng kiểm tra lại tài khoản!")
-                else:
-                    self.log("✅ Trình duyệt đã lưu trạng thái đăng nhập từ trước!")
-                
-                # Scroll to load JS
-                driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
-                time.sleep(1)
-                
-                # Đợi danh sách chương nạp xong nếu DOM chưa có link
-                has_dom_links = False
-                try:
-                    has_dom_links = driver.execute_script("return document.querySelectorAll('#chaptercontainerinner a, #chapterlist a, .chapterlist a, a.listchapitem').length > 0;")
-                except Exception:
-                    pass
-                if not has_dom_links:
-                    self.wait_and_ensure_stv_chapterlist(driver, max_wait=10, max_f5=1)
-                
-                # Get total chapters, title, and status
-                canonical_list = None
-                try:
-                    ident = getattr(self, 'target_source_identity', {}) or {}
-                    b_meta = driver.execute_script(r'''
-                        let b = window.bookinfo || {};
-                        let p = window.location.pathname.split('/').filter(x => x);
-                        return {
-                            host: b.host || (p.length > 1 ? p[1] : ''),
-                            subid: b.subid || (p.length > 2 ? p[2] : '1'),
-                            bookid: b.id || (p.length > 3 ? p[3] : (p.length > 2 ? p[2] : ''))
-                        };
-                    ''')
-                    tgt_h = ident.get('host') or b_meta.get('host')
-                    tgt_b = ident.get('bookid') or b_meta.get('bookid')
-                    tgt_s = ident.get('subid') or b_meta.get('subid', '1')
-                    if tgt_h and tgt_b:
-                        canonical_list = self.get_stv_canonical_chapters(driver, tgt_h, tgt_b, tgt_s)
-                        if canonical_list:
-                            canonical_list = self.validate_and_filter_canonical_chapters(canonical_list, tgt_h, tgt_b)
-                except Exception:
-                    pass
-
-                # Lấy số chương thực tế từ thẻ nguồn (ví dụ: 'sfacg 75 chương' -> 75)
-                src_chaps = self.get_stv_source_chapter_count(driver)
-
-                if canonical_list:
-                    # CHỈ giới hạn nếu số chương trong mục lục vượt quá xa số chương nguồn (chênh lệch > 50% và > 20 chương, vd: 1146 vs 75).
-                    # Tuyệt đối KHÔNG cắt nếu chỉ chênh lệch vài chương do STV cập nhật trễ hoặc phiên ngoại (vd: 241 vs 239, 97 vs 96).
-                    if src_chaps > 0 and len(canonical_list) > int(src_chaps * 1.5) and (len(canonical_list) - src_chaps) > 20:
-                        self.log(f"ℹ️ Nguồn [{tgt_h or 'STV'}]: Nhận diện {src_chaps} chương khả dụng từ nguồn (đã lọc bỏ {len(canonical_list) - src_chaps} chương VIP khóa/chưa ra).")
-                        canonical_list = canonical_list[:src_chaps]
-                    total_chaps = len(canonical_list)
-                    self.stv_canonical_chapters = canonical_list
-                    self.apply_auto_sequence_mode(canonical_list, is_initial_scan=True)
-                else:
-                    dom_titles = driver.execute_script(r"""
-                        let links = Array.from(document.querySelectorAll('a.listchapitem, .chapterlist a'));
-                        return links.map(a => (a.innerText || a.textContent || '').trim()).filter(t => t);
-                    """)
-                    if dom_titles and len(dom_titles) > 0:
-                        if src_chaps > 0 and src_chaps < len(dom_titles):
-                            dom_titles = dom_titles[:src_chaps]
-                        self.apply_auto_sequence_mode([{'title': t} for t in dom_titles], is_initial_scan=True)
-
-                    if src_chaps > 0:
-                        total_chaps = src_chaps
-                    else:
-                        total_chaps = driver.execute_script(r"""
-                            let chaps = document.querySelectorAll('a.listchapitem');
-                            if (chaps && chaps.length > 0) return chaps.length;
-                            let links = Array.from(document.querySelectorAll('a')).filter(a => {
-                                let t = (a.innerText || a.textContent || '').trim();
-                                return /^(chương|hồi|thứ|tiết|thiết lập lại|đặt lại|chap|chapter|\d+)/i.test(t);
-                            });
-                            if (links.length > 0) return links.length;
-                            let m = (document.title || '').match(/[-–—]\s*(\d+)\s*chương/i);
-                            if (m) return parseInt(m[1]);
-                            return 0;
-                        """)
-                
-                # Kiểm tra xem Chương 1 có nằm ở đầu danh sách không.
-                # Nếu Chương 1 không nằm đầu danh sách (có chương thông báo, mở đầu, ngoại truyện hoặc Chương 0 đứng trước Chương 1)
-                # -> Đánh dấu truyện bắt đầu từ Chương 0 để tự động điền 'Từ chương số: 0'
-                has_chapter_zero = False
-                org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
-
-                # 1. Kiểm tra từ danh sách mục lục chuẩn (canonical_list) nếu có (ƯU TIÊN TUYỆT ĐỐI)
-                if canonical_list and len(canonical_list) > 0:
-                    first_item = canonical_list[0]
-                    first_num = first_item.get('chap_num')
-                    if first_num is None:
-                        first_num = org.extract_main_number(first_item.get('title', ''))
-                        first_item['chap_num'] = first_num
-
-                    if first_num == 0:
-                        has_chapter_zero = True
-                    elif first_num != 1:
-                        # Chỉ coi là có chương 0 nếu thực sự có Chương 1 ở phía sau
-                        has_ch1_later = any((x.get('chap_num') == 1 or org.extract_main_number(x.get('title', '')) == 1) for x in canonical_list[1:])
-                        if has_ch1_later:
-                            has_chapter_zero = True
-                            first_item['chap_num'] = 0
-                        else:
-                            has_chapter_zero = False
-                    else:
-                        has_chapter_zero = False
-
-                # 2. Kiểm tra từ dom_titles nếu KHÔNG có canonical_list
-                elif 'dom_titles' in locals() and dom_titles and len(dom_titles) > 0:
-                    first_t = dom_titles[0]
-                    first_num = org.extract_main_number(first_t)
-                    if first_num == 0:
-                        has_chapter_zero = True
-                    elif first_num != 1:
-                        has_ch1_later = any(org.extract_main_number(t) == 1 for t in dom_titles[1:])
-                        if has_ch1_later:
-                            has_chapter_zero = True
-
-                # 3. Quét trực tiếp trên DOM của trình duyệt (chỉ khi không có canonical_list và dom_titles)
-                elif not has_chapter_zero:
-                    has_chapter_zero = driver.execute_script(r"""
-                        let rawLinks = Array.from(document.querySelectorAll('a.listchapitem, .chapterlist a, #chaptercontainerinner a, #chapterlist a'));
-                        let links = rawLinks.filter(a => {
-                            if (!a) return false;
-                            if (a.classList && (a.classList.contains('rd-tag') || a.classList.contains('tag-source') || a.classList.contains('nav-link') || a.classList.contains('btn'))) return false;
-                            let txt = (a.innerText || a.textContent || '').trim();
-                            if (!txt) return false;
-                            if (/^[a-zA-Z0-9_\-]{2,15}\s*\(\s*\d+\s*\)$/i.test(txt)) return false;
-                            let p = a.closest('.flex, .blk-top, .blk-bot');
-                            if (p) {
-                                let pt = p.innerText || '';
-                                if (pt.includes('Nguồn:') || pt.includes('Source:') || pt.includes('Mở rộng') || pt.includes('Cập nhật')) return false;
-                            }
-                            return true;
-                        });
-                        if (links.length > 0) {
-                            let firstText = (links[0].innerText || links[0].textContent || '').trim();
-                            if (/^Chương\s*0\s*[:：\s$]/i.test(firstText) || /^0\s*[,~.:\-\s]/.test(firstText)) {
-                                return true;
-                            }
-                            let isCh1First = /(?:^|\D)(?:Chương|Chapter|Thứ|Thu)\s*0*1(?:\D|$)/i.test(firstText) || /^0*1\s*[,~.:\-\s]/.test(firstText);
-                            if (!isCh1First) {
-                                let hasCh1Later = links.slice(1).some(a => {
-                                    let t = (a.innerText || a.textContent || '').trim();
-                                    return /(?:^|\D)(?:Chương|Chapter|Thứ|Thu)\s*0*1(?:\D|$)/i.test(t) || /^0*1\s*[,~.:\-\s]/.test(t);
-                                });
-                                if (hasCh1Later) {
-                                    return true;
-                                }
-                            }
-                        }
-                        return false;
-                    """)
-                st_title = driver.execute_script("return document.title")
-                # --- ĐỐI CHIẾU TRẠNG THÁI: META vs TAB (F5 tối đa 2 lần nếu lệch hoặc mạng chậm) ---
-                st_status = ""
-                s_meta = ""
-                s_tab = ""
-                max_f5 = 2
-
-                for f5_idx in range(max_f5 + 1):
-                    # Đợi thêm nếu mạng chậm đang tải danh sách chương
-                    for _wait in range(12):
-                        time.sleep(0.3)
-                        cur_status_info = get_stv_meta_and_tab_status(driver)
-                        if cur_status_info.get('tab') or not cur_status_info.get('loading'):
-                            break
-
-                    cur_status_info = get_stv_meta_and_tab_status(driver)
-                    s_meta = cur_status_info.get('meta', '')
-                    s_tab = cur_status_info.get('tab', '')
-
-                    self.log(f"🔍 [Đối chiếu trạng thái]: Thẻ Meta = '{s_meta or 'Chưa rõ'}' | Hiển thị trên Tab = '{s_tab or 'Chưa rõ'}'")
-
-                    # 1. ƯU TIÊN SỐ 1: Lấy trực tiếp từ GIAO DIỆN web (s_tab)
-                    if s_tab:
-                        st_status = s_tab
-                        self.log(f"   ✅ Ưu tiên nhận diện trạng thái từ GIAO DIỆN web: [{st_status}]{f' (Thẻ Meta: {s_meta})' if s_meta and s_meta != s_tab else ''}!")
-                        break
-
-                    # 2. Dự phòng: Nếu giao diện chưa nạp được thì lấy từ thẻ Meta
-                    if s_meta:
-                        st_status = s_meta
-                        self.log(f"   ℹ️ Giao diện chưa hiển thị rõ, lấy trạng thái từ thẻ Meta: [{st_status}]")
-                        break
-
-                    # 3. Nếu cả 2 đều chưa có => F5 lại xem thử tối đa 2 lần (đợi thêm load nếu mạng chậm)
-                    if f5_idx < max_f5:
-                        self.log(f"   🔄 Đang nạp danh mục trạng thái -> F5 kiểm tra lại lần {f5_idx + 1}/{max_f5}...")
-                        driver.refresh()
-                        time.sleep(3.0)
-                        try:
-                            driver.execute_script("window.scrollTo(0, 300);")
-                        except Exception:
-                            pass
-                    else:
-                        self.log(f"   ⚠️ Sau {max_f5} lần F5, chưa nhận diện được trạng thái trên giao diện!")
-
-                # 4. Nếu vẫn chưa xác định được => Đưa ra hộp thoại hỏi người dùng lại (hoặc tự gán nếu auto_start_after)
-                if not st_status:
-                    if auto_start_after:
-                        st_status = s_tab or s_meta or "Đang Ra"
-                        self.log(f"🤖 [Tự động hóa]: Tự động gán trạng thái truyện: [{st_status}]")
-                    else:
-                        self.log("❓ Đang hiển thị hộp thoại để bạn chọn trạng thái chuẩn xác...")
-                        chosen_status = ""
-                        ev_status = threading.Event()
-                        def ask_mismatch_status():
-                            from PyQt6.QtWidgets import QMessageBox
-                            nonlocal chosen_status
-                            msg = QMessageBox(self)
-                            msg.setWindowTitle("Xác nhận trạng thái truyện")
-                            txt_meta = s_meta if s_meta else "Chưa nhận diện"
-                            txt_tab = s_tab if s_tab else "Chưa nhận diện"
-                            msg.setText(
-                                f"Phát hiện trạng thái truyện giữa mã nguồn và hiển thị bị lệch:\n\n"
-                                f"• Thẻ Meta (Mã nguồn): {txt_meta}\n"
-                                f"• Hiển thị trên Tab: {txt_tab}\n\n"
-                                f"Vui lòng chọn trạng thái chính xác của truyện:"
-                            )
-                            msg.setIcon(QMessageBox.Icon.Question)
-                            btn_ht = msg.addButton("✅ Hoàn Thành", QMessageBox.ButtonRole.AcceptRole)
-                            btn_dr = msg.addButton("📖 Đang Ra", QMessageBox.ButtonRole.AcceptRole)
-                            btn_tn = msg.addButton("⏸️ Tạm Ngưng", QMessageBox.ButtonRole.AcceptRole)
-
-                            # Đặt nút mặc định theo bên có giá trị rõ ràng
-                            if s_tab == "Hoàn Thành" or s_meta == "Hoàn Thành":
-                                msg.setDefaultButton(btn_ht)
-                            elif s_tab == "Đang Ra" or s_meta == "Đang Ra":
-                                msg.setDefaultButton(btn_dr)
-
-                            msg.exec()
-                            clicked = msg.clickedButton()
-                            if clicked == btn_ht:
-                                chosen_status = "Hoàn Thành"
-                            elif clicked == btn_dr:
-                                chosen_status = "Đang Ra"
-                            elif clicked == btn_tn:
-                                chosen_status = "Tạm Ngưng"
-                            else:
-                                chosen_status = s_tab or s_meta or "Đang Ra"
-                            ev_status.set()
-
-                        self.safe_emit_run_on_main(ask_mismatch_status)
-                        ev_status.wait()
-                        st_status = chosen_status
-                        self.log(f"👉 Trạng thái được chọn: [{st_status}]")
-                
-                clean_title = re.sub(r'\s*[-–—]\s*\d+\s*chương.*$', '', st_title, flags=re.IGNORECASE).strip()
-                clean_title = clean_title.split(" - ")[0].strip()
-                if not clean_title: clean_title = st_title
-                
-                # Check local scraped chapters
-                import glob
-                out_dir = getattr(self, "save_dir", MockVar("")).get().strip()
-                
-                ui_novel_name = self.novel_name_var.get().strip()
-                
-                # Sửa lỗi lộn xộn lịch sử truyện cũ và mới:
-                # Nếu tên trên giao diện (của truyện cũ) khác với tên truyện mới lấy từ web, ưu tiên tên web
-                if ui_novel_name and ui_novel_name.lower() not in clean_title.lower() and clean_title.lower() not in ui_novel_name.lower():
-                    self.log(f"[*] Chuyển sang truyện mới: {clean_title}")
-                    novel_name = clean_title
-                    if hasattr(self, 'reset_crawler_session_state'):
-                        self.reset_crawler_session_state(clear_organizer=True)
-                else:
-                    novel_name = ui_novel_name if ui_novel_name else clean_title
-                    
-                import unicodedata
-                safe_name = re.sub(r'[\\/*?:"<>|]', "", novel_name).strip().rstrip('.')
-                safe_name_norm = unicodedata.normalize('NFC', safe_name).lower()
-                
-                # Tìm thư mục thực sự trên đĩa (có chứa prefix trạng thái)
-                # Luôn tính lại out_dir theo tên mới để không bị kẹt save_dir của truyện trước
-                root_d = self.root_dir.get().strip()
-                found_dir = ""
-                try:
-                    for d in os.listdir(root_d):
-                        d_path = os.path.join(root_d, d)
-                        if os.path.isdir(d_path):
-                            match = re.match(r'^(?:Hoàn Thành|Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', d)
-                            existing_name = match.group(1).strip() if match else d.strip()
-                            existing_name_norm = unicodedata.normalize('NFC', existing_name).lower()
-                            if safe_name_norm == existing_name_norm:
-                                found_dir = d_path
-                                break
-                except Exception: pass
-                
-                out_dir = found_dir if found_dir else os.path.normpath(os.path.join(root_d, f"{st_status} - {safe_name}").strip())
-                out_dir = os.path.normpath(str(out_dir).strip())
-                
-                if found_dir:
-                    # Trùng tên -> logic như nút Chọn truyện cũ cào tiếp
-                    folder_name = os.path.basename(found_dir)
-                    match = re.match(r'^(Hoàn Thành|Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', folder_name)
-                    
-                    # Kiểm tra xem thư mục cũ có file chương thực tế không
-                    has_scraped_files = False
-                    try:
-                        for f in os.listdir(found_dir):
-                            if f.endswith('.txt'):
-                                has_scraped_files = True
-                                break
-                    except Exception:
-                        pass
-                    
-                    if not has_scraped_files:
-                        # Thư mục rỗng (không có file txt nào) -> Xóa để tạo đúng theo trạng thái mới
-                        try:
-                            for f_item in os.listdir(found_dir):
-                                os.remove(os.path.join(found_dir, f_item))
-                            os.rmdir(found_dir)
-                        except Exception:
-                            pass
-                        found_dir = ""
-                        out_dir = os.path.normpath(os.path.join(root_d, f"{st_status} - {safe_name}").strip())
-                        self.save_dir.set(out_dir)
-                    else:
-                        # Thư mục cũ có file: nếu truyện đã chuyển trạng thái sang Hoàn Thành thì cập nhật tên thư mục
-                        if st_status == "Hoàn Thành" and match and match.group(1) == "Đang Ra":
-                            new_folder_name = f"Hoàn Thành - {match.group(2)}"
-                            new_dir_path = os.path.normpath(os.path.join(root_d, new_folder_name).strip())
-                            try:
-                                os.rename(found_dir, new_dir_path)
-                                found_dir = new_dir_path
-                                out_dir = new_dir_path
-                                self.log(f"🎉 Truyện đã hoàn thành online! Tự động cập nhật tên thư mục: '{folder_name}' -> '{new_folder_name}'")
-                            except Exception:
-                                pass
-                        elif not match and st_status:
-                            # Thư mục cũ chưa có tiền tố trạng thái -> Chuẩn hóa tên thư mục cũ thêm trạng thái
-                            new_folder_name = f"{st_status} - {folder_name}"
-                            new_dir_path = os.path.normpath(os.path.join(root_d, new_folder_name).strip())
-                            try:
-                                os.rename(found_dir, new_dir_path)
-                                found_dir = new_dir_path
-                                out_dir = new_dir_path
-                                self.log(f"📁 Chuẩn hóa tên thư mục cũ thêm trạng thái: '{folder_name}' -> '{new_folder_name}'")
-                            except Exception:
-                                pass
-                        elif match:
-                            st_status = match.group(1)
-                        self.save_dir.set(found_dir)
-                else:
-                    self.save_dir.set(out_dir)
-                    
-                out_format_val = self.format_var.get()
-                max_scraped, latest_chap_title, latest_chap_content, meta = self.get_novel_history(out_dir, out_format_val)
-                            
-                self.log(f"✅ Truyện: {clean_title}")
-                if max_scraped > 0:
-                    part_info = f" (Phần {meta.get('latest_part')})" if meta.get('has_parts') and meta.get('latest_part') else ""
-                    self.log(f"✅ Đã quét thấy {total_chaps} chương online. Máy phát hiện lịch sử cũ đã cào được {max_scraped} chương{part_info}: {latest_chap_title}!")
-                    if latest_chap_content:
-                        self.update_live_preview(f"[Đã cào] {latest_chap_title}", latest_chap_content.strip())
-                else:
-                    self.log(f"✅ Đã quét thấy {total_chaps} chương online. Truyện mới, chưa có lịch sử cào.")
-                
-                # Nếu phát hiện thư mục cũ chưa có file dữ liệu cấu trúc (lich_su_cao.json), hỏi xác nhận người dùng (hoặc tự động nếu auto_start_after)
-                user_confirmed_choice = [None]
-                if found_dir and max_scraped > 0 and meta.get("is_old_unstructured"):
-                    if auto_start_after:
-                        user_confirmed_choice[0] = "yes"
-                        self.log(f"🤖 [Tự động hóa]: Tự động tiếp tục cào nối tiếp từ Chương {max_scraped + 1}...")
-                    else:
-                        self.log("⚠️ Phát hiện thư mục truyện cũ chưa có file dữ liệu cấu trúc (lich_su_cao.json). Đang hỏi xác nhận...")
-                        ev_confirm = threading.Event()
-                        def ask_confirm_old():
-                            try:
-                                ok = self.prompt_confirm_old_novel_chapter(max_scraped, latest_chap_title, meta, directory=out_dir)
-                                user_confirmed_choice[0] = "yes" if ok else "no"
-                            finally:
-                                ev_confirm.set()
-                        self.safe_emit_run_on_main(ask_confirm_old)
-                        ev_confirm.wait()
-                
-                # Nếu không nhận diện được trạng thái, hỏi người dùng (hoặc tự gán nếu auto_start_after)
-                if not st_status:
-                    if auto_start_after:
-                        st_status = "Đang Ra"
-                        self.log(f"🤖 [Tự động hóa]: Tự động gán trạng thái mặc định: [{st_status}]")
-                    else:
-                        self.log("⚠️ Không tự nhận diện được trạng thái truyện. Đang hỏi bạn...")
-                        chosen_status = ""
-                        ev_status = threading.Event()
-                        def ask_status():
-                            from PyQt6.QtWidgets import QMessageBox
-                            nonlocal chosen_status
-                            msg = QMessageBox(self)
-                            msg.setWindowTitle("Chọn trạng thái truyện")
-                            msg.setText(f"Không tự nhận diện được trạng thái của truyện:\n\"{clean_title}\"\n\nVui lòng chọn trạng thái:")
-                            msg.setIcon(QMessageBox.Icon.Question)
-                            btn_ht = msg.addButton("✅ Hoàn Thành", QMessageBox.ButtonRole.AcceptRole)
-                            btn_dr = msg.addButton("📖 Đang Ra", QMessageBox.ButtonRole.AcceptRole)
-                            btn_tn = msg.addButton("⏸️ Tạm Ngưng", QMessageBox.ButtonRole.AcceptRole)
-                            msg.exec()
-                            clicked = msg.clickedButton()
-                            if clicked == btn_ht:
-                                chosen_status = "Hoàn Thành"
-                            elif clicked == btn_dr:
-                                chosen_status = "Đang Ra"
-                            elif clicked == btn_tn:
-                                chosen_status = "Tạm Ngưng"
-                            else:
-                                chosen_status = "Đang Ra"
-                            ev_status.set()
-                        self.safe_emit_run_on_main(ask_status)
-                        ev_status.wait()
-                        st_status = chosen_status
-                        self.log(f"📌 Đã chọn trạng thái: {st_status}")
-                
-                # Auto update UI
-                self.safe_emit_run_on_main(lambda: self.lbl_info.setText(f"Đã Cào: {max_scraped} | Online: {total_chaps}"))
-                self.safe_emit_run_on_main(lambda: self.novel_name_entry.setText(clean_title))
-                self.safe_emit_run_on_main(lambda: self.combo_status.setCurrentText(st_status))
-                
-                if user_confirmed_choice[0] == "no":
-                    # Người dùng bấm "Không đúng" -> prompt_confirm_old_novel_chapter đã highlight & focus start_chap_entry để người dùng tự nhập
-                    pass
-                elif user_confirmed_choice[0] == "yes":
-                    # prompt_confirm_old_novel_chapter đã tự điền start_chap_entry và cập nhật nhãn xanh
-                    pass
-                else:
-                    has_crawled_ch0 = meta.get('has_ch0_crawled', False)
-                    if max_scraped == 0 and has_crawled_ch0:
-                        auto_start = 1
-                        self.log(f"📌 Đã cào Chương 0 ({latest_chap_title}) -> Tự động điền 'Từ chương số: 1' để cào nối tiếp.")
-                    elif max_scraped == 0 and has_chapter_zero:
-                        auto_start = 0
-                        self.log("📌 Phát hiện Chương 1 không nằm đầu danh sách (có chương thông báo/mở đầu) -> Tự động điền 'Từ chương số: 0'!")
-                    else:
-                        auto_start = max_scraped + 1
-                    self.safe_emit_run_on_main(lambda: self.start_chap_entry.setText(str(auto_start)))
-                    self.safe_emit_run_on_main(lambda: self.start_chap_entry.setStyleSheet(""))
-                    if max_scraped > 0 or has_crawled_ch0:
-                        done_desc = f"Chương {max_scraped}" if max_scraped > 0 else "Chương 0"
-                        self.safe_emit_run_on_main(lambda: (
-                            self.lbl_detect_hint.setText(f"📌 Nhận diện từ lịch sử: Đã cào đến {done_desc}. Cào tiếp từ Chương {auto_start}."),
-                            self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;"),
-                            self.lbl_detect_hint.show()
-                        ))
-                    elif has_chapter_zero:
-                        self.safe_emit_run_on_main(lambda: (
-                            self.lbl_detect_hint.setText("📌 Phát hiện Chương 1 không nằm đầu danh sách -> Tự động bắt đầu từ Chương 0."),
-                            self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;"),
-                            self.lbl_detect_hint.show()
-                        ))
-                    else:
-                        self.safe_emit_run_on_main(lambda: self.lbl_detect_hint.hide())
-
-                # Lưu thông tin truyện chi tiết (Metadata) vào thư mục truyện nếu thư mục đã tồn tại hoặc tự động cào
-                try:
-                    from datetime import datetime
-                    if auto_start_after or (found_dir and os.path.exists(found_dir)):
-                        os.makedirs(out_dir, exist_ok=True)
-                        meta_path = os.path.join(out_dir, "thong_tin_truyen.json")
-                        story_meta = {
-                            "ten_truyen": clean_title,
-                            "trang_thai": st_status,
-                            "tong_so_chuong": total_chaps,
-                            "nguon": tgt_h,
-                            "bookid": tgt_b,
-                            "link_nguon": url,
-                            "ngay_quet": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                        }
-                        with open(meta_path, 'w', encoding='utf-8') as f_meta:
-                            json.dump(story_meta, f_meta, ensure_ascii=False, indent=2)
-                        self.log("💾 Đã lưu siêu dữ liệu truyện vào thong_tin_truyen.json")
-                except Exception:
-                    pass
-
-                # TỰ ĐỘNG BẮT ĐẦU CÀO NẾU ĐƯỢC KÍCH HOẠT CHẾ ĐỘ TỰ ĐỘNG
-                if auto_start_after:
-                    self.is_auto_start_mode = True
-                    self.log("🚀 [TỰ ĐỘNG HÓA]: Toàn bộ thông tin đã sẵn sàng -> Tự động kích hoạt BẮT ĐẦU CÀO...")
-                    self.safe_emit_run_on_main(lambda: QTimer.singleShot(700, self.start_scraping_thread))
-                
-            except Exception as e:
-                self.log(f"❌ Lỗi tải thông tin: {e}")
-            finally:
-                self.safe_emit_run_on_main(lambda: self.btn_load_info.setEnabled(True))
-                self.safe_emit_run_on_main(lambda: self.btn_load_info.setText("🔄 Tải Thông Tin"))
-                
-        threading.Thread(target=task, daemon=True).start()
-
-    def refresh_browser_logic(self):
-        self.log("🔄 Đang đóng trình duyệt cũ và khởi tạo lại...")
-        self.refresh_btn.setEnabled(False)
-        self.run_btn.setEnabled(False)
-        if self.driver:
-            self.safe_quit_driver()
-        self.clear_browser_session()
-        
-        self.get_or_create_driver()
-        self.log("✅ Đã làm mới trình duyệt thành công! Bạn có thể cào tiếp.")
-        self.refresh_btn.setEnabled(True)
-        self.run_btn.setEnabled(True)
-
-    # --- CÁC HÀM XỬ LÝ TEXT ---
     def wait_for_page(self, default_duration=1.5):
         time.sleep(default_duration)
 
@@ -7442,73 +6629,12 @@ class TruyenScraperApp(QMainWindow):
 
 
 
-    def show_manual_input_dialog(self, current_chap):
-        result = {"action": "retry", "content": ""}
-        dialog_event = threading.Event()
-        
-        def create_dialog():
-            dlg = QDialog(self)
-            dlg.setWindowTitle("CẢNH BÁO: Bắt nhập mã / Lỗi lấy chữ!")
-            dlg.resize(750, 500)
-            dlg.setModal(False)
-            
-            layout = QVBoxLayout(dlg)
-            layout.addWidget(QLabel(f"Chương {current_chap} bị bắt nhập mã hoặc khuyết chữ!"))
-            layout.addWidget(QLabel("Cách 1: Tự giải mã trên trình duyệt web, rồi bấm 'Đã giải mã, Thử lại'.\\nCách 2: Copy nội dung từ web khác dán vào đây rồi bấm 'Dán & Lưu'."))
-            
-            text_area = QTextEdit()
-            layout.addWidget(text_area)
-            
-            btn_layout = QHBoxLayout()
-            
-            def set_res(action):
-                if action in ["save", "save_and_end"]:
-                    user_text = text_area.toPlainText().strip()
-                    if user_text:
-                        result["action"] = action
-                        result["content"] = user_text
-                        dlg.accept()
-                        dialog_event.set()
-                    else:
-                        QMessageBox.warning(dlg, "Trống", "Vui lòng dán nội dung trước khi lưu!")
-                else:
-                    result["action"] = action
-                    dlg.reject()
-                    dialog_event.set()
-                    
-            btn_save = QPushButton("Dán && Lưu")
-            btn_save.clicked.connect(lambda: set_res("save"))
-            btn_save.setObjectName("accent")
-            btn_layout.addWidget(btn_save)
-            
-            btn_save_end = QPushButton("Dán && End")
-            btn_save_end.clicked.connect(lambda: set_res("save_and_end"))
-            btn_save_end.setObjectName("accent")
-            btn_layout.addWidget(btn_save_end)
-            
-            btn_retry = QPushButton("Đã giải mã, Thử lại")
-            btn_retry.clicked.connect(lambda: set_res("retry"))
-            btn_layout.addWidget(btn_retry)
-            
-            btn_skip = QPushButton("Bỏ qua (Cào tiếp)")
-            btn_skip.clicked.connect(lambda: set_res("skip"))
-            btn_layout.addWidget(btn_skip)
-            
-            btn_stop = QPushButton("Dừng cào (Hết)")
-            btn_stop.clicked.connect(lambda: set_res("stop"))
-            btn_layout.addWidget(btn_stop)
-            
-            layout.addLayout(btn_layout)
-            dlg.finished.connect(lambda: dialog_event.set())
-            dlg.show()
-            dlg.raise_()
-
-        self.safe_emit_run_on_main(create_dialog)
-        dialog_event.wait()
-        return result
-
-    # --- KHỞI CHẠY LUỒNG CÀO ---
     def start_scraping_thread(self):
+        if getattr(self, 'is_refilling', False):
+            self.log("⚠️ Đang chạy tiến trình Cào Bù Chương Thiếu -> Không kích hoạt cào bình thường song song!")
+            return
+        if hasattr(self, 'url_debounce_timer') and self.url_debounce_timer.isActive():
+            self.url_debounce_timer.stop()
         url = self.url_entry.text().strip()
         start_chap = self.start_chap_entry.text().strip()
         end_chap = self.end_chap_entry.text().strip()
@@ -7586,7 +6712,7 @@ class TruyenScraperApp(QMainWindow):
             else:
                 reply = QMessageBox.question(self, "Cảnh báo thư mục", msg, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
                 if reply == QMessageBox.StandardButton.No:
-                    self.run_btn.setEnabled(True)
+                    self.set_scraping_ui_state(False)
                     return
                 
         os.makedirs(directory, exist_ok=True)
@@ -7646,6 +6772,7 @@ class TruyenScraperApp(QMainWindow):
         self.last_scraped_chap_num = None
         self.stv_last_read_info = None
         self._toc_reentry_attempted = False
+        self.canon_cursor_idx = -1
         if clear_organizer:
             self.stv_canonical_chapters = None
         self.last_saved_title = ""
@@ -7655,8 +6782,24 @@ class TruyenScraperApp(QMainWindow):
         self.fast_forward_mode = False
         self.resume_chap = None
         self.deferred_retry_chapters = []
+        self._has_ch0_on_disk = False
+        self._lap_ho_lookup_done = False
+        self._lap_ho_source = None
+        self._lap_ho_used_cids = set()
+        self._active_lap_ho_chap = None
+        self.visited_cids = set()
+        self.visited_urls = set()
+        self.visited_titles = set()
+        self.stv_menu_url = None
         if clear_organizer:
             self.chapter_organizer = None
+            self.target_source_identity = None
+            self.total_chapters = 0
+            if hasattr(self, 'force_sequence_var') and self.force_sequence_var:
+                try:
+                    self.force_sequence_var.set(False)
+                except Exception:
+                    pass
 
     def launch_scrape_logic(self, url, start_chap, end_chap, directory, out_format):
         prev_canon = getattr(self, 'stv_canonical_chapters', None)
@@ -7796,6 +6939,7 @@ class TruyenScraperApp(QMainWindow):
         self.is_crawling_next = is_crawling_next
 
         self.set_scraping_ui_state(True)
+        self.is_crawling = True
         self.refresh_btn.setEnabled(False) # Khóa nút làm mới khi đang cào
         self.pause_btn.setEnabled(True)
         self.is_stopped = False
@@ -7809,8 +6953,16 @@ class TruyenScraperApp(QMainWindow):
         
         threading.Thread(target=self.scrape_logic, args=(url, start_chap, end_chap, directory, overwrite_mode, out_format), daemon=True).start()
 
-    def get_canonical_chapter_title(self, current_chap, raw_title=""):
-        return get_canonical_chapter_title(current_chap, raw_title, getattr(self, 'stv_canonical_chapters', None), getattr(self, 'chapter_organizer', None))
+    def get_canonical_chapter_title(self, current_chap, raw_title="", cur_cid=None, force_seq=None):
+        if force_seq is None:
+            force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+        return get_canonical_chapter_title(
+            current_chap, raw_title,
+            getattr(self, 'stv_canonical_chapters', None),
+            getattr(self, 'chapter_organizer', None),
+            cur_cid=cur_cid,
+            force_seq=force_seq
+        )
 
     def analyze_novel_parts(self, chapters_list):
         return NovelChapterOrganizer.analyze_novel_parts(chapters_list)
@@ -7828,47 +6980,9 @@ class TruyenScraperApp(QMainWindow):
                 self.auto_part_var.set(False)
             self.log("📋 [Mục lục truyện]: Đã đồng bộ mục lục chuẩn (chống sót chương 100%).")
 
-        # Tự động phân tích mục lục phát hiện truyện có chia phần / nhiều quyển
-        has_multi_parts = False
-        part_reason = ""
-        if canonical_list and isinstance(canonical_list, list) and len(canonical_list) > 10:
-            seen_c1 = 0
-            prev_num = None
-            org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
-            for i, it in enumerate(canonical_list):
-                t = ""
-                num = None
-                if isinstance(it, dict):
-                    t = (it.get('title') or '').strip()
-                    num = it.get('chap_num')
-                elif isinstance(it, str):
-                    t = it.strip()
-                if num is None and t:
-                    num = org.extract_main_number(t)
-
-                if t and re.search(r'(?:(?:Phần|Quyển|Volume|Vol\.?|Tập)|P\.?|卷)\s*([2-9]|\d{2,}|[IVXLCDM]+|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)', t, re.IGNORECASE):
-                    has_multi_parts = True
-                    part_reason = f"Phát hiện tiêu đề chứa phân đoạn/quyển: '{t}'"
-                    break
-                if t and re.search(r'第\s*[2-9\d二三四五六七八九十]+\s*[卷部]', t):
-                    has_multi_parts = True
-                    part_reason = f"Phát hiện tiêu đề phân quyển tiếng Trung: '{t}'"
-                    break
-
-                if num == 1:
-                    seen_c1 += 1
-                    if i >= 10 and seen_c1 >= 2:
-                        has_multi_parts = True
-                        part_reason = f"Phát hiện Chương 1 lặp lại ở vị trí thứ #{i + 1} ('{t}')"
-                        break
-
-                if prev_num is not None and num is not None:
-                    if prev_num > 15 and num <= 3:
-                        has_multi_parts = True
-                        part_reason = f"Phát hiện số chương giảm đột ngột từ {prev_num} xuống {num} ('{t}')"
-                        break
-                if num is not None:
-                    prev_num = num
+        # Tự động phân tích mục lục phát hiện truyện có chia phần / nhiều quyển theo quy luật số học STV
+        org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
+        has_multi_parts, part_reason = org.analyze_novel_parts(canonical_list)
 
         if has_multi_parts:
             force_seq = True
@@ -7880,7 +6994,12 @@ class TruyenScraperApp(QMainWindow):
             self.log(f"📚 [PHÁT HIỆN TRUYỆN CÓ CHIA PHẦN/QUYỂN]: {part_reason}")
             self.log("   👉 Tự động kích hoạt [X] 'Ép số chương tuần tự' để lưu liên tục 1..N (ch1-ch10.txt, ch71-ch80.txt...), chống nhồi đè file!")
         else:
-            force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+            force_seq = False
+            if hasattr(self, 'force_sequence_var') and self.force_sequence_var:
+                try:
+                    self.force_sequence_var.set(False)
+                except Exception:
+                    pass
 
         if hasattr(self, 'auto_part_var'):
             self.auto_part_var.set(False)
@@ -7892,732 +7011,6 @@ class TruyenScraperApp(QMainWindow):
             self.log("⚙️ Chế độ: [X] 'Ép số chương tuần tự' BẬT -> Tự đếm liên tục 1..N theo tiến trình cào (ch1-ch10.txt, ch11-ch20.txt...).")
         else:
             self.log("⚙️ Chế độ: [ ] 'Ép số chương tuần tự' TẮT -> Đánh số theo tên chương DOM, tự động điền slot rỗng nếu khuyết chương (10 chương/file).")
-    def is_chapter_already_saved(self, directory, chap_num):
-        """
-        Kiểm tra xem số chương chap_num đã có nội dung hợp lệ (không phải slot rỗng)
-        trong các file txt của thư mục cào hay chưa để tránh ghi đè slot rỗng bừa bãi.
-        """
-        if not directory or not os.path.exists(directory):
-            return False
-        try:
-            m_chap = int(chap_num)
-            group_start = ((m_chap - 1) // 10) * 10 + 1
-            import glob
-            patterns = [
-                os.path.join(directory, f"ch{group_start}-ch*.txt"),
-                os.path.join(directory, "Truyen_Gop.txt")
-            ]
-            for pat in patterns:
-                for fpath in glob.glob(pat):
-                    try:
-                        with open(fpath, 'r', encoding='utf-8', errors='ignore') as f:
-                            content = f.read()
-                        chunks = content.split('--------------------------------------------------')
-                        for chk in chunks:
-                            chk_s = chk.strip()
-                            if not chk_s: continue
-                            if '[ĐÁNH DẤU CHƯƠNG: KHUYẾT CHƯƠNG / CHƯƠNG RỖNG]' in chk_s:
-                                continue
-                            lines = chk_s.splitlines()
-                            for l in lines[:5]:
-                                if re.search(rf'\b(Chương|Chapter|Thứ|Thu)\s*0*{m_chap}\b', l, re.IGNORECASE):
-                                    return True
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-        return False
-
-    def write_empty_chapter_slot(self, directory, missing_chap, overwrite_mode=False, out_format="Cũ", cleared_files=None):
-        """
-        Ghi một slot chương rỗng cho chương bị khuyết (ví dụ mất chương 2 khi nhảy từ 1 lên 3).
-        Giữ nguyên định dạng phân tách -------------------------------------------------- để các tool (như toolsualoi)
-        nhận diện đúng vị trí số chương mà không bị lệch.
-        """
-        try:
-            m_chap = int(missing_chap)
-            if cleared_files is None:
-                cleared_files = set()
-
-            if "Mới" in out_format:
-                filepath = os.path.join(directory, "Truyen_Gop.txt")
-                mode_write = 'a'
-                if "Truyen_Gop.txt" not in cleared_files:
-                    cleared_files.add("Truyen_Gop.txt")
-                    if overwrite_mode:
-                        mode_write = 'w'
-                        with open(filepath, mode_write, encoding='utf-8') as f:
-                            f.write("#vol: Tập 1\n")
-                    elif not os.path.exists(filepath):
-                        with open(filepath, 'w', encoding='utf-8') as f:
-                            f.write("#vol: Tập 1\n")
-
-                marked_block = (
-                    f"#ch: Chương {m_chap}\n"
-                    f"==================================================\n"
-                    f"=== [ĐÁNH DẤU CHƯƠNG: KHUYẾT CHƯƠNG / CHƯƠNG RỖNG] ===\n"
-                    f"Tiêu đề: Chương {m_chap}\n"
-                    f"Số chương: {m_chap}\n"
-                    f"Lý do: Nguồn truyện khuyết số chương (tác giả nhảy cóc)\n"
-                    f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                    f"==================================================\n\n"
-                    f"[NỘI DUNG CHƯƠNG RỖNG - TÁC GIẢ NHẢY CÓC KHÔNG ĐĂNG CHƯƠNG NÀY]\n\n"
-                    f"--------------------------------------------------\n\n"
-                )
-                with open(filepath, mode_write, encoding='utf-8') as f:
-                    f.write(marked_block)
-                self.last_saved_chap = m_chap
-                self.last_saved_filename = "Truyen_Gop.txt"
-                return "Truyen_Gop.txt"
-            else:
-                group_start = ((m_chap - 1) // 10) * 10 + 1
-                part_suffix = ""
-                part_suffix = ""  # Khóa cứng không sinh đuôi -pX
-
-                filename = f"ch{group_start}-ch{m_chap}{part_suffix}.txt"
-                filepath = os.path.join(directory, filename)
-
-                import glob
-                search_pattern = os.path.join(directory, f"ch{group_start}-ch*{part_suffix}.txt")
-                for e_file in glob.glob(search_pattern):
-                    b_name = os.path.basename(e_file)
-                    if b_name != filename:
-                        if part_suffix:
-                            if not b_name.endswith(f"{part_suffix}.txt"):
-                                continue
-                        else:
-                            if re.search(r'-p\d+\.txt$', b_name, re.IGNORECASE):
-                                continue
-                        try:
-                            os.replace(e_file, filepath)
-                        except Exception:
-                            pass
-
-                mode_write = 'a'
-                group_key = f"group_{group_start}{part_suffix}"
-                if group_key not in cleared_files:
-                    cleared_files.add(group_key)
-                    if overwrite_mode:
-                        mode_write = 'w'
-
-                body_to_write = (
-                    f"==================================================\n"
-                    f"=== [ĐÁNH DẤU CHƯƠNG: KHUYẾT CHƯƠNG / CHƯƠNG RỖNG] ===\n"
-                    f"Tiêu đề: Chương {m_chap}\n"
-                    f"Số chương: {m_chap}\n"
-                    f"Lý do: Nguồn truyện khuyết số chương (tác giả nhảy cóc)\n"
-                    f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                    f"==================================================\n\n"
-                    f"Chương {m_chap}\n\n"
-                    f"[NỘI DUNG CHƯƠNG RỖNG - TÁC GIẢ NHẢY CÓC KHÔNG ĐĂNG CHƯƠNG NÀY]\n\n"
-                    f"--------------------------------------------------\n\n"
-                )
-
-                with open(filepath, mode_write, encoding='utf-8') as file:
-                    file.write(body_to_write)
-
-                self.last_saved_chap = m_chap
-                self.last_saved_filename = filename
-                self.log(f"   ⚠️ Phát hiện khuyết Chương {m_chap} trong nguồn -> Đã tạo slot rỗng trong {filename} (phân tách bởi --------------------------------------------------).")
-                return filename
-        except Exception as e:
-            self.log(f"   ❌ Lỗi ghi slot rỗng cho Chương {missing_chap}: {e}")
-            return None
-
-    def write_short_chapter_output(self, directory, current_chap, title_text, content, overwrite_mode=False, out_format="Cũ", cleared_files=None, start_chap=1):
-        """
-        Ghi chương ngắn / thông báo có gắn thẻ đánh dấu vào file 10 chương tuần tự.
-        """
-        try:
-            target_chap = current_chap if (isinstance(current_chap, int) and current_chap >= 0) else 1
-            if cleared_files is None:
-                cleared_files = set()
-
-            marked_block = (
-                f"==================================================\n"
-                f"=== [ĐÁNH DẤU CHƯƠNG: THÔNG BÁO / CHƯƠNG NGẮN] ===\n"
-                f"Tiêu đề: {title_text}\n"
-                f"Số chương: {target_chap}\n"
-                f"Độ dài: {len(content.strip())} ký tự (Chuẩn audio: >= 1500 ký tự)\n"
-                f"Phân loại: Chương nội dung ngắn / Thông báo tác giả\n"
-                f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                f"==================================================\n\n"
-                f"{title_text}\n\n"
-                f"{content.strip()}"
-            )
-            saved_file = self.write_output(directory, target_chap, title_text, marked_block, overwrite_mode, out_format, cleared_files, start_chap)
-            return saved_file
-        except Exception as e:
-            self.log(f"   ❌ Lỗi ghi chương ngắn đánh dấu: {e}")
-            return None
-
-    def write_sub_chapter_output(self, directory, current_chap, title_text, content, overwrite_mode=False, out_format="Cũ", cleared_files=None, start_chap=1):
-        """
-        Ghi chương phụ / thông báo không có số chương vào file 10 chương với thẻ đánh dấu rõ ràng để toolsualoi nhận diện.
-        Gộp trực tiếp vào file 10 chương đang ghi dở, không tạo file lẻ và không đổi tên file sớm.
-        """
-        try:
-            target_chap = current_chap if (isinstance(current_chap, int) and current_chap >= 0) else 1
-            if cleared_files is None:
-                cleared_files = set()
-
-            marked_block = (
-                f"==================================================\n"
-                f"=== [ĐÁNH DẤU CHƯƠNG: THÔNG BÁO / CHƯƠNG PHỤ KHÔNG SỐ] ===\n"
-                f"Tiêu đề: {title_text}\n"
-                f"Số chương: {target_chap}\n"
-                f"Độ dài: {len(content.strip())} ký tự\n"
-                f"Phân loại: Chương phụ / Ngoại truyện / Thông báo không đánh số\n"
-                f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                f"==================================================\n\n"
-                f"{title_text}\n\n"
-                f"{content.strip()}"
-            )
-            saved_file = self.write_output(directory, target_chap, title_text, marked_block, overwrite_mode, out_format, cleared_files, start_chap, is_sub_chapter=True)
-            return saved_file
-        except Exception as e:
-            self.log(f"   ❌ Lỗi ghi chương phụ đánh dấu: {e}")
-            return None
-
-    def write_failed_chapter_output(self, directory, current_chap, title_text, reason, url="", overwrite_mode=False, out_format="Cũ", cleared_files=None, start_chap=1):
-        """
-        Ghi chương bị lỗi tải vào file 10 chương với thẻ đánh dấu rõ ràng để toolsualoi nhận diện.
-        """
-        try:
-            org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
-            force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
-            real_num = None
-            if not force_seq and title_text:
-                real_num = org.extract_main_number(title_text)
-            if real_num is not None:
-                target_chap = real_num
-            else:
-                target_chap = current_chap if (isinstance(current_chap, int) and current_chap >= 0) else 1
-
-            # Chuẩn hóa title_text: Nếu title_text là placeholder ('_', '-', '...') hoặc không có số chương,
-            # gắn số chương target_chap vào tiêu đề để NovelChapterOrganizer nhận diện đúng số chương và không bị gán nhầm về chương 0 / chương phụ!
-            t_clean = (title_text or '').strip()
-            if not t_clean or t_clean in ['-', '_', '...', 'đang tải'] or real_num is None:
-                clean_suffix = f": {t_clean}" if t_clean and t_clean not in ['-', '_', '...', 'đang tải'] else ""
-                title_text = f"Chương {target_chap}{clean_suffix}"
-
-            if cleared_files is None:
-                cleared_files = set()
-
-            is_sensitive = any(kw in str(reason).lower() for kw in ['nhạy cảm', 'chỉnh sửa'])
-            is_paywall = any(kw in str(reason).lower() for kw in ['sfpoint', 'napsf', 'mua chương', 'vip'])
-            if is_sensitive:
-                tag_name = "NỘI DUNG NHẠY CẢM BỊ KHÓA"
-                hint_msg = "Nội dung chương bị hệ thống khóa do có từ ngữ nhạy cảm, đang chờ tác giả chỉnh sửa lại."
-            elif is_paywall:
-                tag_name = "CHƯƠNG VIP CẦN MUA"
-                hint_msg = "Nguồn gốc yêu cầu nạp điểm/VIP coin để mua chương."
-            else:
-                tag_name = "LỖI TẢI TỪ NGUỒN"
-                hint_msg = "Máy chủ STV tải chậm hoặc chưa kịp đồng bộ từ nguồn gốc (F5 hoặc dùng toolsualoi để quét bù)."
-
-            marked_block = (
-                f"==================================================\n"
-                f"=== [ĐÁNH DẤU CHƯƠNG: {tag_name}] ===\n"
-                f"Tiêu đề: {title_text}\n"
-                f"Số chương: {target_chap}\n"
-                f"Lý do: {reason}\n"
-                f"URL đọc: {url}\n"
-                f"Gợi ý: {hint_msg}\n"
-                f"Thời gian ghi nhận: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                f"==================================================\n\n"
-                f"{title_text}\n\n"
-                f"[NỘI DUNG CHƯƠNG CHƯA TẢI ĐƯỢC TỪ MÁY CHỦ SANGTACVIET - VUI LÒNG KIỂM TRA TRÊN WEB]"
-            )
-            saved_file = self.write_output(directory, target_chap, title_text, marked_block, overwrite_mode, out_format, cleared_files, start_chap)
-            return saved_file
-        except Exception as e:
-            self.log(f"   ❌ Lỗi ghi chương lỗi đánh dấu: {e}")
-            return None
-
-    def write_output(self, directory, current_chap, title_text, content, overwrite_mode, out_format, cleared_files, start_chap, is_sub_chapter=False):
-        self.last_chapter_content = content
-        target_chap_num = current_chap if (isinstance(current_chap, int) and current_chap >= 0) else 1
-
-        chap_info = None
-        if hasattr(self, 'chapter_organizer') and self.chapter_organizer:
-            chap_info = self.chapter_organizer.process(title_text, current_chap=target_chap_num)
-            title_text = chap_info.get('title', title_text)
-            target_chap_num = chap_info.get('chap_num', target_chap_num)
-
-            # Ghi slot rỗng cho các chương bị khuyết nếu tắt Ép số chương tuần tự (chỉ ghi nếu chưa từng lưu trước đó và không phải sub_chapter)
-            if not is_sub_chapter:
-                missing_chaps = chap_info.get('missing_chaps', [])
-                if missing_chaps and not getattr(self.chapter_organizer, 'force_sequence', False) and not getattr(self.chapter_organizer, 'auto_part', False):
-                    for m_chap in missing_chaps:
-                        if not self.is_chapter_already_saved(directory, m_chap):
-                            self.write_empty_chapter_slot(directory, m_chap, overwrite_mode=False, out_format=out_format, cleared_files=cleared_files)
-
-        self.last_saved_title = title_text
-        try:
-            self.update_live_preview(title_text, content)
-        except Exception:
-            pass
-
-        if "Mới" in out_format:
-            filepath = os.path.join(directory, "Truyen_Gop.txt")
-            mode_write = 'a'
-            if "Truyen_Gop.txt" not in cleared_files:
-                cleared_files.add("Truyen_Gop.txt")
-                if overwrite_mode:
-                    mode_write = 'w'
-                    with open(filepath, mode_write, encoding='utf-8') as f:
-                        f.write("#vol: Tập 1\n")
-                    mode_write = 'a'
-                elif not os.path.exists(filepath):
-                    with open(filepath, 'w', encoding='utf-8') as f:
-                        f.write("#vol: Tập 1\n")
-
-            chap_title = title_text if title_text else f"Chương {target_chap_num}"
-            title_block = f"#ch: {chap_title}\n" if self.add_title_var.get() else ""
-
-            # CHỐNG TRÙNG LẶP (Deduplication Guard) cho Truyen_Gop.txt
-            if mode_write == 'a' and os.path.exists(filepath):
-                try:
-                    with open(filepath, 'r', encoding='utf-8', errors='ignore') as ef:
-                        existing_data = ef.read()
-                    is_dup = False
-                    clean_t = (title_text or '').strip()
-                    story_lines = [l.strip() for l in content.strip().splitlines() if l.strip() and not l.strip().startswith(('=', '#', '[ĐÁNH DẤU'))]
-                    story_sample = " ".join(story_lines)[:80] if story_lines else ""
-                    title_matched = False
-                    if clean_t and len(clean_t) >= 4 and (f"#ch: {clean_t}\n" in existing_data or f"\n{clean_t}\n" in existing_data or f"Tiêu đề: {clean_t}\n" in existing_data):
-                        title_matched = True
-                    if title_matched:
-                        if story_sample and len(story_sample) >= 30:
-                            if story_sample in existing_data:
-                                is_dup = True
-                        else:
-                            is_dup = True
-                    elif story_sample and len(story_sample) >= 40 and story_sample in existing_data:
-                        is_dup = True
-                    if is_dup:
-                        self.log(f"   ⚠️ [Chương {target_chap_num}] '{clean_t}' đã có sẵn trong Truyen_Gop.txt -> Bỏ qua ghi lặp (Deduplication Guard)!")
-                        self.last_saved_chap = target_chap_num
-                        self.last_saved_filename = "Truyen_Gop.txt"
-                        return "Truyen_Gop.txt"
-                except Exception:
-                    pass
-
-            with open(filepath, mode_write, encoding='utf-8') as file:
-                file.write(f"{title_block}{content}\n\n")
-            if not is_sub_chapter:
-                self.last_saved_chap = target_chap_num
-            self.last_saved_filename = "Truyen_Gop.txt"
-            self.save_crawl_history(directory, target_chap_num, chap_info, title_text, "Truyen_Gop.txt", content)
-            return "Truyen_Gop.txt"
-        else:
-            # Format Cũ (10 chương 1 file liên tục)
-            part_suffix = ''  # Khóa cứng không sinh đuôi -pX
-
-            # 1. Nếu là chương phụ/thông báo (is_sub_chapter) và đã có file đang lưu trước đó:
-            # Gộp thẳng vào file đang ghi dở mà KHÔNG đổi tên file, KHÔNG tạo file lẻ
-            if is_sub_chapter and self.last_saved_filename and os.path.exists(os.path.join(directory, self.last_saved_filename)):
-                filename = self.last_saved_filename
-                filepath = os.path.join(directory, filename)
-                group_start = ((target_chap_num - 1) // 10) * 10 + 1 if target_chap_num > 0 else 1
-                group_key = f"group_{group_start}{part_suffix}"
-            else:
-                # Chương 0 được gộp chung vào nhóm 1 (ch1-ch10.txt) để các tool downstream hoạt động chuẩn xác
-                if target_chap_num <= 0:
-                    group_start = 1
-                    filename = f"ch1-ch1{part_suffix}.txt"
-                    group_key = f"group_1{part_suffix}"
-                else:
-                    group_start = ((target_chap_num - 1) // 10) * 10 + 1
-                    filename = f"ch{group_start}-ch{target_chap_num}{part_suffix}.txt"
-                    group_key = f"group_{group_start}{part_suffix}"
-                filepath = os.path.join(directory, filename)
-
-                # Đổi tên file cùng nhóm trước đó nếu có (ch1-ch1.txt -> ch1-ch2.txt), chỉ khi không phải sub_chapter
-                # Đảm bảo chỉ đổi tên file cùng part_suffix, không chạm vào file của phần khác
-                if not is_sub_chapter and target_chap_num > 0:
-                    import glob
-                    search_pattern = os.path.join(directory, f"ch{group_start}-ch*{part_suffix}.txt")
-                    for e_file in glob.glob(search_pattern):
-                        b_name = os.path.basename(e_file)
-                        if b_name != filename:
-                            if part_suffix:
-                                if not b_name.endswith(f"{part_suffix}.txt"):
-                                    continue
-                            else:
-                                if re.search(r'-p\d+\.txt$', b_name, re.IGNORECASE):
-                                    continue
-                            try:
-                                os.replace(e_file, filepath)
-                            except Exception:
-                                pass
-
-            mode_write = 'a'
-            if group_key not in cleared_files:
-                cleared_files.add(group_key)
-                if not is_sub_chapter and (overwrite_mode or (start_chap <= 1 and target_chap_num <= 1 and not os.path.exists(filepath))):
-                    mode_write = 'w'
-
-            # Kiểm tra xem content đã có thẻ đánh dấu hoặc tiêu đề chưa
-            content_clean = content.strip()
-            if content_clean.startswith("===") or content_clean.startswith("[ĐÁNH DẤU CHƯƠNG") or content_clean.startswith("="):
-                body_to_write = f"{content_clean}\n\n--------------------------------------------------\n\n"
-            else:
-                title_block = f"{title_text}\n\n" if self.add_title_var.get() else ""
-                body_to_write = f"{title_block}{content_clean}\n\n--------------------------------------------------\n\n"
-
-            # CHỐNG TRÙNG LẶP (Deduplication Guard) khi ghi file mode 'a' (Resume / Cào tiếp)
-            if mode_write == 'a' and os.path.exists(filepath):
-                try:
-                    with open(filepath, 'r', encoding='utf-8', errors='ignore') as ef:
-                        existing_data = ef.read()
-                    
-                    is_dup = False
-                    clean_t = (title_text or '').strip()
-                    story_lines = [
-                        l.strip() for l in content_clean.splitlines() 
-                        if l.strip() and not l.strip().startswith(('=', '#', '[ĐÁNH DẤU', 'Tiêu đề:', 'Số chương:', 'Độ dài:', 'Phân loại:', 'Thời gian:'))
-                    ]
-                    story_sample = " ".join(story_lines)[:80] if story_lines else ""
-                    title_matched = False
-                    if clean_t and len(clean_t) >= 4:
-                        if (f"\n{clean_t}\n" in existing_data or 
-                            existing_data.startswith(f"{clean_t}\n") or 
-                            f"Tiêu đề: {clean_t}\n" in existing_data or
-                            f"#ch: {clean_t}\n" in existing_data):
-                            title_matched = True
-                    if title_matched:
-                        if story_sample and len(story_sample) >= 30:
-                            if story_sample in existing_data:
-                                is_dup = True
-                        else:
-                            is_dup = True
-                    elif story_sample and len(story_sample) >= 40 and story_sample in existing_data:
-                        is_dup = True
-                    
-                    if is_dup:
-                        self.log(f"   ⚠️ [Chương {target_chap_num}] '{clean_t}' đã có sẵn trong {filename} -> Bỏ qua ghi lặp (Deduplication Guard)!")
-                        if not is_sub_chapter:
-                            self.last_saved_chap = target_chap_num
-                        self.last_saved_filename = filename
-                        return filename
-                except Exception:
-                    pass
-
-            with open(filepath, mode_write, encoding='utf-8') as file:
-                file.write(body_to_write)
-
-            if not is_sub_chapter:
-                self.last_saved_chap = target_chap_num
-            self.last_saved_filename = filename
-            self.save_crawl_history(directory, target_chap_num, chap_info, title_text, filename, content)
-            return filename
-
-    def scan_novel_missing_and_marked_chapters(self, directory, out_format="Cũ"):
-        """
-        Quét toàn bộ các file .txt trong thư mục truyện để tìm:
-        1. Các chương được đánh dấu lỗi / khuyết (thẻ [ĐÁNH DẤU CHƯƠNG: ...])
-        2. Các chương rỗng / chưa tải được nội dung
-        3. Các chương bị ngắt quãng (Gap) trong chuỗi số 1..max_chap
-        Trả về danh sách các dict chứa thông tin chương cần cào bù.
-        """
-        if not directory or not os.path.exists(directory):
-            return []
-
-        results = []
-        found_chap_nums = set()
-        max_chap = 0
-        error_tags = [
-            'KHUYẾT CHƯƠNG', 'CHƯƠNG RỖNG', 'LỖI TẢI TỪ NGUỒN', 'LỖI MÁY CHỦ',
-            'LỖI BỊ CHẶN', 'CAPTCHA KHÔNG THỂ VƯỢT QUA', 'THIẾU NỘI DUNG',
-            'NỘI DUNG NHẠY CẢM BỊ KHÓA', 'CHƯƠNG VIP CẦN MUA',
-            'CHƯƠNG CHƯA TẢI ĐƯỢC', 'NỘI DUNG CHƯƠNG RỖNG'
-        ]
-
-        # 1. Format Mới: Truyen_Gop.txt
-        gop_path = os.path.join(directory, "Truyen_Gop.txt")
-        if os.path.exists(gop_path):
-            try:
-                with open(gop_path, 'r', encoding='utf-8', errors='ignore') as f:
-                    content = f.read()
-                chunks = re.split(r'(?=(?:^|\n)#ch:\s*)', content)
-                for chunk in chunks:
-                    chunk_s = chunk.strip()
-                    if not chunk_s or not chunk_s.startswith('#ch:'):
-                        continue
-                    m_ch = re.search(r'#ch:\s*(?:Chương|Chapter|Thứ|Thu)?\s*(\d+)', chunk_s, re.IGNORECASE)
-                    chap_num = int(m_ch.group(1)) if m_ch else None
-
-                    m_title = re.search(r'#ch:\s*([^\r\n]+)', chunk_s)
-                    title = m_title.group(1).strip() if m_title else (f"Chương {chap_num}" if chap_num else "")
-
-                    is_err = False
-                    reason = ""
-                    for tag in error_tags:
-                        if tag in chunk_s:
-                            is_err = True
-                            reason = tag
-                            break
-
-                    if not is_err:
-                        lines = [l.strip() for l in chunk_s.splitlines() if l.strip() and not l.strip().startswith(('#ch:', '#vol:', '=', '-'))]
-                        body_len = sum(len(l) for l in lines)
-                        if body_len < 60 and not any(kw in title.lower() for kw in ['thông báo', 'tranh minh họa', 'minh họa', 'ảnh']):
-                            is_err = True
-                            reason = "Nội dung quá ngắn / rỗng (< 60 ký tự)"
-
-                    if chap_num is not None:
-                        found_chap_nums.add(chap_num)
-                        if chap_num > max_chap:
-                            max_chap = chap_num
-
-                    if is_err and chap_num is not None:
-                        results.append({
-                            'chap_num': chap_num,
-                            'title': title,
-                            'file': "Truyen_Gop.txt",
-                            'reason': reason,
-                            'type': 'marked'
-                        })
-
-                for c in range(1, max_chap + 1):
-                    if c not in found_chap_nums:
-                        results.append({
-                            'chap_num': c,
-                            'title': f"Chương {c}",
-                            'file': "Truyen_Gop.txt",
-                            'reason': "Khuyết số chương trong Truyen_Gop.txt (Bị ngắt quãng)",
-                            'type': 'gap'
-                        })
-                results.sort(key=lambda x: x['chap_num'])
-                return results
-            except Exception as e:
-                if hasattr(self, 'log'):
-                    self.log(f"⚠️ Lỗi quét Truyen_Gop.txt: {e}")
-
-        # 2. Format Cũ: chX-chY.txt
-        try:
-            all_txt = [f for f in os.listdir(directory) if f.endswith('.txt') and not f.startswith('.') and f != 'Truyen_Gop.txt']
-        except Exception:
-            all_txt = []
-
-        def file_sort_key(fn):
-            m = re.search(r'ch(\d+)-ch(\d+)', fn)
-            return (int(m.group(1)), int(m.group(2))) if m else (999999, 999999)
-
-        all_txt.sort(key=file_sort_key)
-        delim_pattern = re.compile(r'^[ \t]*-{25,}[ \t]*$', re.MULTILINE)
-
-        for fn in all_txt:
-            fpath = os.path.join(directory, fn)
-            try:
-                with open(fpath, 'r', encoding='utf-8', errors='ignore') as fl:
-                    full_text = fl.read()
-            except Exception:
-                continue
-
-            matches = list(delim_pattern.finditer(full_text))
-            chunks = []
-            last_idx = 0
-            for m in matches:
-                seg = full_text[last_idx:m.start()].strip()
-                if seg: chunks.append(seg)
-                last_idx = m.end()
-            if last_idx < len(full_text):
-                seg = full_text[last_idx:].strip()
-                if seg: chunks.append(seg)
-
-            for chunk in chunks:
-                chap_num = None
-                m_sc = re.search(r'Số chương(?:\s*liên\s*tục)?:\s*(\d+)', chunk)
-                if m_sc:
-                    chap_num = int(m_sc.group(1))
-                else:
-                    m_c = re.search(r'(?:^|\n)(?:Chương|Chapter|Thứ|Thu)\s*0*(\d+)', chunk, re.IGNORECASE)
-                    if m_c:
-                        chap_num = int(m_c.group(1))
-
-                m_title = re.search(r'^Tiêu đề:\s*([^\r\n]+)', chunk, re.MULTILINE)
-                if m_title:
-                    title = m_title.group(1).strip()
-                else:
-                    lines = [l.strip() for l in chunk.splitlines() if l.strip() and not l.strip().startswith(('=', '-'))]
-                    title = lines[0] if lines else f"Chương {chap_num}"
-
-                is_err = False
-                reason = ""
-                for tag in error_tags:
-                    if tag in chunk:
-                        is_err = True
-                        reason = tag
-                        break
-
-                if not is_err:
-                    lines = [l.strip() for l in chunk.splitlines() if l.strip() and not l.strip().startswith(('=', '-', '[ĐÁNH DẤU', 'Tiêu đề:', 'Số chương:'))]
-                    body_len = sum(len(l) for l in lines)
-                    if body_len < 60 and not any(kw in title.lower() for kw in ['thông báo', 'tranh minh họa', 'minh họa', 'ảnh']):
-                        is_err = True
-                        reason = "Nội dung quá ngắn / rỗng (< 60 ký tự)"
-
-                if chap_num is not None:
-                    found_chap_nums.add(chap_num)
-                    if chap_num > max_chap:
-                        max_chap = chap_num
-
-                if is_err and chap_num is not None:
-                    results.append({
-                        'chap_num': chap_num,
-                        'title': title,
-                        'file': fn,
-                        'reason': reason,
-                        'type': 'marked'
-                    })
-
-        # Quét gap (ngắt quãng / nhảy cóc) trong dải 1..max_chap
-        for c in range(1, max_chap + 1):
-            if c not in found_chap_nums:
-                g_start = ((c - 1) // 10) * 10 + 1
-                results.append({
-                    'chap_num': c,
-                    'title': f"Chương {c}",
-                    'file': f"ch{g_start}-ch*.txt",
-                    'reason': "Khuyết số chương trong chuỗi tuần tự (Chưa cào / Bị nhảy cóc)",
-                    'type': 'gap'
-                })
-
-        results.sort(key=lambda x: x['chap_num'])
-        return results
-
-    def update_or_replace_chapter_in_file(self, directory, chap_num, title_text, content, out_format="Cũ", add_title=True):
-        """
-        Thay thế slot chương bị lỗi/đánh dấu hoặc chèn chương bị khuyết vào đúng file txt hiện có
-        mà TUYỆT ĐỐI KHÔNG làm mất hoặc ghi đè các chương khác trong file.
-        """
-        try:
-            import glob
-            chap_num = int(chap_num)
-            clean_content = content.strip()
-            title_block = f"{title_text}\n\n" if add_title else ""
-            delim_line = "\n\n--------------------------------------------------\n\n"
-
-            # 1. Format Mới (Truyen_Gop.txt)
-            if "Mới" in out_format:
-                filepath = os.path.join(directory, "Truyen_Gop.txt")
-                if not os.path.exists(filepath):
-                    with open(filepath, 'w', encoding='utf-8') as f:
-                        f.write(f"#vol: Tập 1\n#ch: {title_text}\n{clean_content}\n\n")
-                    return "Truyen_Gop.txt"
-
-                with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
-                    full_text = f.read()
-
-                pattern = rf'(?:^|\n)(#ch:\s*(?:Chương|Chapter|Thứ|Thu)?\s*0*{chap_num}\b[^\n]*\n[\s\S]*?)(?=(?:\n#ch:|\Z))'
-                match = re.search(pattern, full_text, re.IGNORECASE)
-
-                if match:
-                    start, end = match.span(1)
-                    updated_text = full_text[:start] + f"#ch: {title_text}\n{clean_content}\n\n" + full_text[end:]
-                else:
-                    chunks = re.split(r'(?=(?:^|\n)#ch:\s*)', full_text)
-                    inserted = False
-                    for idx, chk in enumerate(chunks):
-                        m = re.search(r'#ch:\s*(?:Chương|Chapter|Thứ|Thu)?\s*0*(\d+)', chk, re.IGNORECASE)
-                        if m and int(m.group(1)) > chap_num:
-                            chunks.insert(idx, f"#ch: {title_text}\n{clean_content}\n\n")
-                            inserted = True
-                            break
-                    if not inserted:
-                        chunks.append(f"#ch: {title_text}\n{clean_content}\n\n")
-                    updated_text = "".join(chunks)
-
-                with open(filepath, 'w', encoding='utf-8') as f:
-                    f.write(updated_text)
-                return "Truyen_Gop.txt"
-
-            # 2. Format Cũ: chX-chY.txt
-            group_start = ((chap_num - 1) // 10) * 10 + 1 if chap_num > 0 else 1
-            pattern = os.path.join(directory, f"ch{group_start}-ch*.txt")
-            matching_files = [f for f in glob.glob(pattern) if not re.search(r'-p\d+\.txt$', f, re.IGNORECASE)]
-
-            target_filepath = None
-            if matching_files:
-                target_filepath = matching_files[0]
-            else:
-                target_filepath = os.path.join(directory, f"ch{group_start}-ch{chap_num}.txt")
-
-            new_chunk_body = f"{title_block}{clean_content}"
-
-            if not os.path.exists(target_filepath):
-                with open(target_filepath, 'w', encoding='utf-8') as f:
-                    f.write(new_chunk_body + delim_line)
-                return os.path.basename(target_filepath)
-
-            with open(target_filepath, 'r', encoding='utf-8', errors='ignore') as f:
-                full_text = f.read()
-
-            delim = re.compile(r'^[ \t]*-{25,}[ \t]*$', re.MULTILINE)
-            matches = list(delim.finditer(full_text))
-            raw_chunks = []
-            last_idx = 0
-            for m in matches:
-                seg = full_text[last_idx:m.start()].strip()
-                if seg: raw_chunks.append(seg)
-                last_idx = m.end()
-            if last_idx < len(full_text):
-                seg = full_text[last_idx:].strip()
-                if seg: raw_chunks.append(seg)
-
-            chunk_items = []
-            for chk in raw_chunks:
-                m_sc = re.search(r'Số chương(?:\s*liên\s*tục)?:\s*(\d+)', chk)
-                c_num = int(m_sc.group(1)) if m_sc else None
-                if c_num is None:
-                    m_c = re.search(r'(?:^|\n)(?:#ch:\s*)?(?:Chương|Chapter|Thứ|Thu)\s*0*(\d+)', chk, re.IGNORECASE)
-                    if m_c: c_num = int(m_c.group(1))
-                chunk_items.append((c_num, chk))
-
-            found_idx = None
-            for idx, (c_num, chk) in enumerate(chunk_items):
-                if c_num == chap_num:
-                    found_idx = idx
-                    break
-
-            if found_idx is not None:
-                chunk_items[found_idx] = (chap_num, new_chunk_body)
-            else:
-                inserted = False
-                for idx, (c_num, chk) in enumerate(chunk_items):
-                    if c_num is not None and c_num > chap_num:
-                        chunk_items.insert(idx, (chap_num, new_chunk_body))
-                        inserted = True
-                        break
-                if not inserted:
-                    chunk_items.append((chap_num, new_chunk_body))
-
-            final_chunks = [chk for (c_num, chk) in chunk_items]
-            final_text = delim_line.join(final_chunks) + delim_line
-
-            with open(target_filepath, 'w', encoding='utf-8') as f:
-                f.write(final_text)
-
-            valid_nums = [c_num for (c_num, _) in chunk_items if c_num is not None]
-            max_in_file = max(valid_nums) if valid_nums else chap_num
-            cur_bname = os.path.basename(target_filepath)
-            expected_bname = f"ch{group_start}-ch{max_in_file}.txt"
-            if cur_bname != expected_bname:
-                new_filepath = os.path.join(directory, expected_bname)
-                try:
-                    os.replace(target_filepath, new_filepath)
-                    target_filepath = new_filepath
-                except Exception:
-                    pass
-
-            return os.path.basename(target_filepath)
-        except Exception as e:
-            if hasattr(self, 'log'):
-                self.log(f"   ❌ Lỗi cập nhật chương {chap_num} vào file: {e}")
-            return None
 
     def scrape_logic(self, start_url, start_chap, end_chap, directory, overwrite_mode, out_format):
         # Làm sạch trạng thái phiên cào cũ trước khi bắt đầu
@@ -8656,6 +7049,7 @@ class TruyenScraperApp(QMainWindow):
             self.main_window_handle = None
         self._extra_tab_closed = False
         self._paywall_detected = False
+        self.apply_stv_transmode(driver)
 
         is_crawling_next = getattr(self, 'is_crawling_next', None)
         if is_crawling_next is None:
@@ -8717,7 +7111,7 @@ class TruyenScraperApp(QMainWindow):
                     time.sleep(5)
                     if _attempt == 2:
                         self.log(f"❌ Không thể kết nối sau 3 lần thử. Kiểm tra lại URL hoặc kết nối mạng.")
-                        self.safe_emit_run_on_main(lambda: self.run_btn.setEnabled(True))
+                        self.safe_emit_run_on_main(lambda: self.set_scraping_ui_state(False))
                         self.safe_emit_run_on_main(lambda: self.refresh_btn.setEnabled(True))
                         self.safe_emit_run_on_main(lambda: self.pause_btn.setEnabled(False))
                         return
@@ -8881,6 +7275,9 @@ class TruyenScraperApp(QMainWindow):
                 if is_crawling_next:
                     directory = self.check_and_apply_completion_rename(driver, directory, last_title=getattr(self, 'last_saved_title', ''), is_crawling_next=True)
                 self.log("✅ Quá trình đối soát hoàn tất. Không cần cào thêm.")
+                if not getattr(self, 'is_stopped', False) and getattr(self, 'is_running_batch', False):
+                    if hasattr(self, 'check_and_run_next_in_batch'):
+                        self.safe_emit_run_on_main(self.check_and_run_next_in_batch)
                 if hasattr(self, 'start_btn'):
                     self.safe_emit_run_on_main(lambda: (
                         self.start_btn.setEnabled(True),
@@ -8904,8 +7301,16 @@ class TruyenScraperApp(QMainWindow):
         self.visited_cids = visited_cids
         self.visited_urls = visited_urls
         self.visited_titles = visited_titles
+        has_ch0_on_disk = False
+        if directory and os.path.exists(directory):
+            try:
+                has_ch0_on_disk = any('ch0-ch0' in f.lower() and f.lower().endswith('.txt') for f in os.listdir(directory))
+            except Exception:
+                pass
+        self._has_ch0_on_disk = has_ch0_on_disk
+
         if self.stv_canonical_chapters and start_chap > 1:
-            has_ch0 = (self.stv_canonical_chapters[0].get('chap_num') == 0)
+            has_ch0 = (self.stv_canonical_chapters[0].get('chap_num') == 0) and (not force_seq or has_ch0_on_disk)
             cutoff = min(start_chap if has_ch0 else (start_chap - 1), len(self.stv_canonical_chapters))
             for item in self.stv_canonical_chapters[:cutoff]:
                 c_cid = str(item.get('cid', '')).strip()
@@ -9217,6 +7622,138 @@ class TruyenScraperApp(QMainWindow):
                                         if (!target && allLinks.length > 0 && chapNum - 1 >= 0 && chapNum - 1 < allLinks.length) {
                                             target = allLinks[chapNum - 1];
                                         }
+                                        if (!target && allLinks.length > 0) {
+                                            target = allLinks[allLinks.length - 1];
+                                        }
+
+                                        let realUrl = "";
+                                        let cid = "";
+
+                                        // Cách 1: Contextmenu Interceptor
+                                        if (target) {
+                                            try {
+                                                let capturedUrl = "";
+                                                let origShow = window.ui ? window.ui.showMenu : null;
+                                                let origCopy = window.ui ? window.ui.copy : null;
+                                                if (window.ui) {
+                                                    window.ui.showMenu = function(mn) {
+                                                        if (mn && mn.item) {
+                                                            let cp = mn.item.find(it => it.text && it.text.includes("Sao chép"));
+                                                            if (cp && typeof cp.onclick === 'function') {
+                                                                try { cp.onclick(); } catch(e) {}
+                                                            }
+                                                        }
+                                                    };
+                                                    window.ui.copy = function(v) {
+                                                        if (typeof v === 'string' && (v.includes('/truyen/') || v.includes('/ttruyen/'))) capturedUrl = v;
+                                                    };
+                                                }
+                                                target.dispatchEvent(new MouseEvent('contextmenu', {
+                                                    bubbles: true, cancelable: true, view: window, clientX: 100, clientY: 100
+                                                }));
+                                                if (window.ui) {
+                                                    if (origShow) window.ui.showMenu = origShow;
+                                                    if (origCopy) window.ui.copy = origCopy;
+                                                }
+                                                if (capturedUrl) realUrl = capturedUrl;
+                                            } catch(e_ctx) {}
+                                        }
+
+                                        // Cách 2: Trích xuất từ parentElement
+                                        if (!realUrl && target && target.parentElement) {
+                                            let p = target.parentElement;
+                                            let propNames = Object.getOwnPropertyNames(p).concat(Object.keys(p));
+                                            for (let k of propNames) {
+                                                try {
+                                                    let val = p[k];
+                                                    if (typeof val === 'string' && (val.includes('/truyen/') || val.includes('/ttruyen/'))) {
+                                                        realUrl = val;
+                                                        break;
+                                                    }
+                                                } catch(e) {}
+                                            }
+                                        }
+
+                                        // Cách 3: Href trực tiếp
+                                        let href = target ? (target.getAttribute('href') || "") : "";
+                                        if (!realUrl && href && (href.startsWith('/truyen/') || href.startsWith('/ttruyen/')) && !href.includes('about:blank') && !href.endsWith('//') && !href.endsWith('/0/')) {
+                                            realUrl = href;
+                                        }
+
+                                        if (realUrl) {
+                                            let parts = realUrl.split('/').filter(x => x);
+                                            if (parts.length >= 4) {
+                                                cid = parts[parts.length - 1];
+                                            }
+                                        }
+
+                                        let b = window.bookinfo || {};
+                                        let host = b.host || (window.location.pathname.split('/')[2]) || 'fanqie';
+                                        let subid = b.subid || '1';
+                                        let bookid = b.id || (window.location.pathname.split('/')[4]) || '';
+
+                                        if (!realUrl && target) {
+                                            cid = target.getAttribute('id') || target.id || '';
+                                            if (cid && cid !== '0' && cid !== '1') {
+                                                realUrl = `/truyen/${host}/${subid}/${bookid}/${cid}/`;
+                                            } else if (host === 'dich') {
+                                                cid = String(chapNum);
+                                                realUrl = `/truyen/${host}/${subid}/${bookid}/${cid}/`;
+                                            }
+                                        }
+
+                                        if (!realUrl && !target) return null;
+
+                                        return {
+                                            url: realUrl,
+                                            text: target ? (target.innerText || target.getAttribute('title') || '').trim() : `Chương ${chapNum}`,
+                                            cid: cid,
+                                            target_found: !!target,
+                                            target_index: target ? allLinks.indexOf(target) : -1
+                                        };
+                                    ''', start_chap)
+
+                                if target_info and target_info.get('url'):
+                                    real_path = target_info['url']
+                                    if not real_path.startswith('http'):
+                                        import urllib.parse
+                                        real_path = urllib.parse.urljoin(driver.current_url, real_path)
+                                    if real_path.endswith('//') or real_path.endswith('/0/'):
+                                        cid_fix = target_info.get('cid')
+                                        if cid_fix and cid_fix != '0' and cid_fix != '1':
+                                            real_path = re.sub(r'/(?:0/)?$', f'/{cid_fix}/', real_path)
+                                    self.log(f"   ✅ Tìm thấy link Chương {start_chap} ({target_info.get('text', '')}) -> {real_path}")
+                                    self.log(f"🚀 Đang điều hướng trình duyệt vào trang đọc chương...")
+                                    driver.get(real_path)
+                                    self.wait_for_page(3.0)
+                                    current_url = driver.current_url
+                                elif target_info and target_info.get('target_found'):
+                                    t_idx = target_info.get('target_index', 0)
+                                    self.log(f"   👉 Đang kích hoạt mở trực tiếp Chương {start_chap} ({target_info.get('text', '')}) qua thẻ DOM...")
+                                    driver.execute_script(r"""
+                                        let rawLinks = Array.from(document.querySelectorAll('a.listchapitem, .chapterlist a, #chapterlist a, a.chapitem, #chaptercontainerinner a'));
+                                        let allLinks = rawLinks.filter(a => {
+                                            if (!a) return false;
+                                            if (a.classList && (a.classList.contains('rd-tag') || a.classList.contains('tag-source') || a.classList.contains('nav-link') || a.classList.contains('btn'))) return false;
+                                            let txt = (a.innerText || a.textContent || '').trim();
+                                            if (!txt) return false;
+                                            if (/^[a-zA-Z0-9_\-]{2,15}\s*\(\s*\d+\s*\)$/i.test(txt)) return false;
+                                            let p = a.closest('.flex, .blk-top, .blk-bot');
+                                            if (p) {
+                                                let pt = p.innerText || '';
+                                                if (pt.includes('Nguồn:') || pt.includes('Source:') || pt.includes('Mở rộng') || pt.includes('Cập nhật')) return false;
+                                            }
+                                            return true;
+                                        });
+                                        let idx = arguments[0];
+                                        if (idx >= 0 && idx < allLinks.length) {
+                                            allLinks[idx].click();
+                                        }
+                                    """, t_idx)
+                                    self.wait_for_page(3.0)
+                                    current_url = driver.current_url
+                                else:
+                                    raise Exception(f"Không thể tìm link Chương {start_chap} từ Menu")
                                     
                                 # Kiểm tra xem đã thực sự vào trang đọc chương chưa
                                 is_still_menu = driver.execute_script("""
@@ -9397,7 +7934,12 @@ class TruyenScraperApp(QMainWindow):
                         else:
                             is_dead_browser = "invalid session id" in str(e).lower() or "disconnected" in str(e).lower() or "not connected" in str(e).lower() or "no such window" in str(e).lower()
                             if is_dead_browser:
-                                self.safe_quit_driver(driver)
+                                try:
+                                    if hasattr(self, 'safe_quit_driver'):
+                                        self.safe_quit_driver(driver)
+                                    else:
+                                        driver.quit()
+                                except: pass
                                 self.driver = None
                                 driver = self.get_or_create_driver()
                             else:
@@ -9488,7 +8030,15 @@ class TruyenScraperApp(QMainWindow):
                     # 1. Lấy Tiêu Đề Chương
                     title_tag = soup.find(id='bookchapnameholder')
                     raw_title = title_tag.text.strip() if title_tag else ""
-                    title_text = self.get_canonical_chapter_title(current_chap, raw_title)
+                    _pre_cid = ""
+                    try:
+                        _pre_cid = str(driver.execute_script("return window.currentid || '';") or '')
+                        if not _pre_cid:
+                            _m_pre = re.search(r'/(?:ttruyen|truyen)/[^/]+/[^/]+/[^/]+/(\d+)/?', driver.current_url)
+                            if _m_pre: _pre_cid = _m_pre.group(1)
+                    except Exception:
+                        pass
+                    title_text = self.get_canonical_chapter_title(current_chap, raw_title, cur_cid=_pre_cid)
                     
                     # 2. Lấy Nội Dung (Hỗ trợ cả .contentbox, #maincontent và ID động cld-{bookid}-{cid})
                     content_container = soup.find('div', id='content-container')
@@ -9512,28 +8062,66 @@ class TruyenScraperApp(QMainWindow):
                     status_val = chap_status.get('status')
                     reason_val = chap_status.get('reason', '')
                     r_low = reason_val.lower()
+
+                    if status_val == 'loading' and getattr(self, 'stv_canonical_chapters', None):
+                        _cur_cid_chk = ""
+                        try:
+                            _cur_cid_chk = str(driver.execute_script("return window.currentid || '';") or '').strip()
+                            if not _cur_cid_chk:
+                                _m_c = re.search(r'/(?:ttruyen|truyen)/[^/]+/[^/]+/[^/]+/(\d+)/?', driver.current_url or '')
+                                if _m_c: _cur_cid_chk = _m_c.group(1)
+                        except Exception:
+                            pass
+                        _canon_chk = None
+                        if _cur_cid_chk:
+                            _canon_chk = next((it for it in self.stv_canonical_chapters if str(it.get('cid', '')).strip() == _cur_cid_chk), None)
+                        if not _canon_chk and current_chap is not None:
+                            _canon_chk = self.find_canonical_chapter(current_chap)
+                        if _canon_chk and (_canon_chk.get('is_vip') or _canon_chk.get('is_locked')):
+                            status_val = 'stv_load_failed'
+                            reason_val = 'Chương VIP đã bị khóa / chưa được mở khóa trên nguồn'
+                            r_low = reason_val.lower()
+                            chap_status['status'] = 'stv_load_failed'
+                            chap_status['is_permanent'] = True
+                            chap_status['reason'] = reason_val
+
                     is_pw = (status_val == 'paywall') or chap_status.get('is_paywall', False) or getattr(self, '_paywall_detected', False)
+                    is_sensitive_early = any(kw in r_low for kw in ['từ ngữ nhạy cảm', 'chờ tác giả chỉnh sửa']) or ('nhạy cảm' in r_low and 'chỉnh sửa' in r_low)
+                    is_locked_stop = (not is_sensitive_early) and (
+                        bool(chap_status.get('is_permanent')) or
+                        any(kw in r_low for kw in ['bị khóa', 'đã bị xóa', 'không tồn tại', 'chưa ra', 'kiểm duyệt', 'bị ẩn', 'chưa được mở khóa', 'chương vip'])
+                    )
                     if not is_pw:
                         if any(kw in r_low for kw in ['sfpoint', 'napsf', 'mua chương', 'không đủ sfpoint', 'nạp thêm để mua', 'chương vip']) or ('không đủ' in r_low and 'nạp' in r_low):
                             is_pw = True
 
-                    if is_pw:
+                    if is_pw or is_locked_stop:
+                        pw_url, pw_menu = self.resolve_chapter_url(current_chap, fallback_url=current_url, driver=driver)
                         self.log("\n" + "="*85)
-                        self.log(f"🛑 [CHƯƠNG VIP KHÓA - CẦN NẠP SFPOINT / TIỀN] (Chương {current_chap})")
-                        self.log(f"   👉 Lý do: {reason_val or 'Tài khoản không đủ SFPoint để mua chương / Mở tab nạp tiền napsf.php'}")
-                        self.log(f"   🔒 ĐÃ TỰ ĐỘNG TẮT TAB MỚI VÀ DỪNG CÀO HOÀN TOÀN NGAY LẬP TỨC!")
-                        self.log(f"   💡 Gợi ý: Chương {current_chap} là chương VIP cần SFPoint. Vui lòng đăng nhập tài khoản có quyền đọc hoặc nạp điểm trên web trước khi cào tiếp.")
-                        self.log("="*85 + "\n")
+                        if is_pw:
+                            self.log(f"🛑 [CHƯƠNG VIP KHÓA - CẦN NẠP SFPOINT / TIỀN] (Chương {current_chap})")
+                            self.log(f"   👉 Lý do: {reason_val or 'Tài khoản không đủ SFPoint để mua chương / Mở tab nạp tiền napsf.php'}")
+                        else:
+                            self.log(f"🛑 [GẶP CHƯƠNG BỊ KHÓA / VIP - DỪNG CÀO] (Chương {current_chap})")
+                            self.log(f"   👉 Lý do: {reason_val or 'Chương bị khóa hoặc chưa được mở khóa trên nguồn'}")
+                        if pw_url or pw_menu:
+                            self.log(f"   🔗 Link chương bị lỗi: {pw_url or pw_menu}")
                         self._extra_tab_closed = False
                         self._paywall_detected = False
-                        self.is_stopped = True
-                        self.pause_event.set()
-                        self.safe_emit_run_on_main(lambda: (
-                            self.run_btn.setEnabled(True),
-                            self.pause_btn.setEnabled(False),
-                            self.stop_btn.setEnabled(False) if hasattr(self, 'stop_btn') else None,
-                            self.refresh_btn.setEnabled(True)
-                        ))
+                        if getattr(self, 'is_running_batch', False):
+                            self.log("   ⏭️ [Cào hàng loạt]: Dừng truyện hiện tại và tự động chuyển sang truyện tiếp theo...")
+                            self.log("="*85 + "\n")
+                        else:
+                            self.log("   🔒 ĐÃ DỪNG CÀO TRUYỆN NGAY LẬP TỨC!")
+                            self.log("="*85 + "\n")
+                            self.is_stopped = True
+                            self.pause_event.set()
+                            self.safe_emit_run_on_main(lambda: (
+                                self.set_scraping_ui_state(False),
+                                self.pause_btn.setEnabled(False),
+                                self.stop_btn.setEnabled(False) if hasattr(self, 'stop_btn') else None,
+                                self.refresh_btn.setEnabled(True)
+                            ))
                         break
 
                     if getattr(self, '_extra_tab_closed', False):
@@ -9546,26 +8134,49 @@ class TruyenScraperApp(QMainWindow):
 
                         if fail_status == 'wrong_chapter':
                             self.log(f"\n⚠️ CẢNH BÁO SAI CHƯƠNG: {fail_reason}")
-                            canon_target = self.find_canonical_chapter(current_chap)
+                            exp_cid_st = str(chap_status.get('expected_cid', '') or '').strip()
+                            canon_target = None
+                            if exp_cid_st and getattr(self, 'stv_canonical_chapters', None):
+                                canon_target = next(
+                                    (it for it in self.stv_canonical_chapters
+                                     if str(it.get('cid', '')).strip() == exp_cid_st and exp_cid_st not in visited_cids),
+                                    None
+                                )
+                            if not canon_target:
+                                canon_target = self.find_canonical_chapter(current_chap)
+
+                            check_chap = current_chap
+                            if canon_target:
+                                if getattr(self, 'stv_canonical_chapters', None) and canon_target in self.stv_canonical_chapters:
+                                    self.canon_cursor_idx = self.stv_canonical_chapters.index(canon_target)
+                                force_seq_wc = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+                                if force_seq_wc and getattr(self, 'stv_canonical_chapters', None) and canon_target in self.stv_canonical_chapters:
+                                    has_ch0_wc = (self.stv_canonical_chapters[0].get('chap_num') == 0) and (not force_seq_wc or getattr(self, '_has_ch0_on_disk', False))
+                                    t_idx_wc = self.stv_canonical_chapters.index(canon_target)
+                                    check_chap = t_idx_wc if has_ch0_wc else (t_idx_wc + 1)
+                                elif canon_target.get('chap_num') is not None:
+                                    check_chap = canon_target.get('chap_num')
+
                             recovered = False
                             if canon_target and canon_target.get('url'):
                                 target_u = canon_target['url']
                                 if not target_u.startswith('http'):
                                     import urllib.parse
                                     target_u = urllib.parse.urljoin(driver.current_url, target_u)
-                                self.log(f"   👉 Tự động điều hướng lại URL chuẩn của Chương {current_chap}: {target_u}")
+                                self.log(f"   👉 Tự động điều hướng lại URL chuẩn của Chương {check_chap}: {target_u}")
                                 current_url = target_u
                                 try:
                                     driver.get(target_u)
                                     self.wait_for_page(2.5)
-                                    if self.is_stv_chapter_ready(driver, current_chap=current_chap):
+                                    if self.is_stv_chapter_ready(driver, current_chap=check_chap):
                                         recovered = True
+                                        current_chap = check_chap
                                         self.log(f"   ✅ Đã vào đúng Chương {current_chap} theo URL chuẩn!")
                                 except Exception as e_nav:
                                     self.log(f"   ⚠️ Lỗi điều hướng lại: {e_nav}")
 
                             if not recovered:
-                                self.log(f"   🔄 Đang mở Menu Mục Lục (TOC) để chọn lại đúng Chương {current_chap}...")
+                                self.log(f"   🔄 Đang mở Menu Mục Lục (TOC) để chọn lại đúng Chương {check_chap}...")
                                 toc_url = getattr(self, "stv_menu_url", None)
                                 if not toc_url:
                                     try:
@@ -9577,11 +8188,12 @@ class TruyenScraperApp(QMainWindow):
                                     try:
                                         driver.get(toc_url)
                                         self.wait_for_page(3.0)
-                                        nav_ok, current_url = self.navigate_stv_chapter_from_menu(driver, current_chap, canon_target=canon_target)
+                                        nav_ok, current_url = self.navigate_stv_chapter_from_menu(driver, check_chap, canon_target=canon_target)
                                         if nav_ok:
                                             self.wait_for_page(2.0)
-                                            if self.is_stv_chapter_ready(driver, current_chap=current_chap):
+                                            if self.is_stv_chapter_ready(driver, current_chap=check_chap):
                                                 recovered = True
+                                                current_chap = check_chap
                                                 self.log(f"   ✅ Đã nạp lại đúng Chương {current_chap} từ Menu TOC!")
                                     except Exception as e_toc:
                                         self.log(f"   ⚠️ Lỗi nạp lại từ Menu: {e_toc}")
@@ -9591,14 +8203,38 @@ class TruyenScraperApp(QMainWindow):
                                 retry_count = 0
                                 continue
                             else:
-                                self.log(f"🛑 Không thể tự động mở đúng Chương {current_chap} ({fail_reason}). Tạm dừng để bạn kiểm tra...")
+                                cur_st_wc = self.get_stv_chapter_status(driver, current_chap=check_chap)
+                                if cur_st_wc.get('visited_cid') or (cur_st_wc.get('status') == 'stale' and 'CID cũ' in cur_st_wc.get('reason', '')):
+                                    unv_entry, unv_idx_wc, unv_chap = self.find_first_unvisited_canonical(visited_cids)
+                                    if unv_entry and unv_entry.get('url'):
+                                        u_t = unv_entry['url']
+                                        if not u_t.startswith('http'):
+                                            import urllib.parse
+                                            u_t = urllib.parse.urljoin(driver.current_url, u_t)
+                                        self.log(f"   👉 Phát hiện trang hiện tại là CID cũ đã cào -> Chuyển thẳng tới chương chưa cào: {unv_entry.get('title', '')} ({u_t})")
+                                        current_url = u_t
+                                        driver.get(u_t)
+                                        self.wait_for_page(2.5)
+                                        self.canon_cursor_idx = unv_idx_wc
+                                        if unv_chap is not None:
+                                            current_chap = unv_chap
+                                        self.just_ajax_navigated = False
+                                        retry_count = 0
+                                        continue
+                                    elif getattr(self, 'stv_canonical_chapters', None):
+                                        self.log("   🏁 Toàn bộ chương trong mục lục chuẩn đã cào xong -> HẾT TRUYỆN!")
+                                        self._all_canon_done = True
+                                        success = True
+                                        break
+
+                                self.log(f"🛑 Không thể tự động mở đúng Chương {check_chap} ({fail_reason}). Tạm dừng để bạn kiểm tra...")
                                 self.is_paused = True
                                 self.pause_event.clear()
                                 self.safe_emit_run_on_main(lambda: (
                                     self.pause_btn.setText("▶ TIẾP TỤC"),
                                     self.refresh_btn.setEnabled(True)
                                 ))
-                                self.auto_resume_after_pause(3, 5, driver=driver, current_chap=current_chap)
+                                self.auto_resume_after_pause(3, 5, driver=driver, current_chap=check_chap)
                                 self.pause_event.wait()
                                 if getattr(self, "is_stopped", False): break
                                 continue
@@ -9651,14 +8287,14 @@ class TruyenScraperApp(QMainWindow):
                                     self.is_stopped = True
                                     self.pause_event.set()
                                     self.safe_emit_run_on_main(lambda: (
-                                        self.run_btn.setEnabled(True),
+                                        self.set_scraping_ui_state(False),
                                         self.pause_btn.setEnabled(False),
                                         self.stop_btn.setEnabled(False) if hasattr(self, 'stop_btn') else None,
                                         self.refresh_btn.setEnabled(True)
                                     ))
                                     break
                                 is_sensitive = any(kw in reason_lower for kw in ['từ ngữ nhạy cảm', 'chờ tác giả chỉnh sửa']) or ('nhạy cảm' in reason_lower and 'chỉnh sửa' in reason_lower)
-                                is_permanent_block = is_sensitive or any(kw in reason_lower for kw in ['bị khóa', 'đã bị xóa', 'không tồn tại', 'chưa ra'])
+                                is_permanent_block = is_sensitive or bool(cur_st.get('is_permanent')) or any(kw in reason_lower for kw in ['bị khóa', 'đã bị xóa', 'không tồn tại', 'chưa ra', 'kiểm duyệt', 'bị ẩn', 'chưa được mở khóa'])
                                 if is_permanent_block:
                                     self.log(f"\n⚠️ CẢNH BÁO: Chương {current_chap} bị khóa nội dung ({cur_st.get('reason')}).")
                                     cur_cid_val = ""
@@ -9684,12 +8320,20 @@ class TruyenScraperApp(QMainWindow):
                                     if not fail_title or fail_title in ['-', '_', '...']:
                                         fail_title = f"Chương {current_chap}"
 
+                                    safe_err_url = ""
+                                    try:
+                                        safe_err_url = driver.current_url or ""
+                                    except Exception:
+                                        pass
+                                    fail_chap_url, fail_menu_url = self.resolve_chapter_url(current_chap, fallback_url=safe_err_url or current_url, driver=driver)
                                     saved_fail_file = self.write_failed_chapter_output(
-                                        directory, current_chap, fail_title, cur_st.get('reason'), driver.current_url,
+                                        directory, current_chap, fail_title, cur_st.get('reason'), fail_chap_url or safe_err_url or current_url,
                                         overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap
                                     )
                                     if saved_fail_file:
                                         self.log(f"   💾 ĐÃ GHI CHƯƠNG LỖI CÓ ĐÁNH DẤU VÀO: {saved_fail_file}")
+                                        if fail_chap_url or fail_menu_url:
+                                            self.log(f"   🔗 Link chương bị lỗi đã lưu: {fail_chap_url or fail_menu_url}")
                                         if hasattr(self, 'last_saved_chap') and self.last_saved_chap is not None:
                                             current_chap = self.last_saved_chap
 
@@ -9741,7 +8385,28 @@ class TruyenScraperApp(QMainWindow):
                                     success = True
                                     break
 
-                            max_f5_retries = 3
+                            if fail_status == 'loading' and getattr(self, 'stv_canonical_chapters', None):
+                                _cur_cid_chk = ""
+                                try:
+                                    _cur_cid_chk = str(driver.execute_script("return window.currentid || '';") or '').strip()
+                                    if not _cur_cid_chk:
+                                        _m_c = re.search(r'/(?:ttruyen|truyen)/[^/]+/[^/]+/[^/]+/(\d+)/?', driver.current_url or '')
+                                        if _m_c: _cur_cid_chk = _m_c.group(1)
+                                except Exception:
+                                    pass
+                                _canon_chk = None
+                                if _cur_cid_chk:
+                                    _canon_chk = next((it for it in self.stv_canonical_chapters if str(it.get('cid', '')).strip() == _cur_cid_chk), None)
+                                if not _canon_chk and current_chap is not None:
+                                    _canon_chk = self.find_canonical_chapter(current_chap)
+                                if _canon_chk and (_canon_chk.get('is_vip') or _canon_chk.get('is_locked')):
+                                    fail_status = 'stv_load_failed'
+                                    fail_reason = 'Chương VIP đã bị khóa / chưa được mở khóa trên nguồn'
+                                    chap_status['status'] = 'stv_load_failed'
+                                    chap_status['is_permanent'] = True
+                                    chap_status['reason'] = fail_reason
+
+                            max_f5_retries = 0 if ((fail_status == 'stale' and chap_status.get('visited_cid')) or chap_status.get('is_permanent')) else 3
                             server_fixed = False
                             try:
                                 if driver: driver.set_page_load_timeout(20)
@@ -9811,13 +8476,16 @@ class TruyenScraperApp(QMainWindow):
                             except: pass
 
                             if getattr(self, '_paywall_detected', False):
+                                pw_url, pw_menu = self.resolve_chapter_url(current_chap, fallback_url=current_url, driver=driver)
                                 self.log(f"\n🛑 [DỪNG CÀO]: Phát hiện yêu cầu nạp điểm SFPoint trong lúc F5 Chương {current_chap}. Đã dừng cào!")
+                                if pw_url or pw_menu:
+                                    self.log(f"   🔗 Link chương bị lỗi: {pw_url or pw_menu}")
                                 self._extra_tab_closed = False
                                 self._paywall_detected = False
                                 self.is_stopped = True
                                 self.pause_event.set()
                                 self.safe_emit_run_on_main(lambda: (
-                                    self.run_btn.setEnabled(True),
+                                    self.set_scraping_ui_state(False),
                                     self.pause_btn.setEnabled(False),
                                     self.stop_btn.setEnabled(False) if hasattr(self, 'stop_btn') else None,
                                     self.refresh_btn.setEnabled(True)
@@ -9832,11 +8500,14 @@ class TruyenScraperApp(QMainWindow):
                                     fail_msg = cur_st.get('reason') if cur_st.get('status') == 'stv_load_failed' else fail_reason
                                     r_lower = (fail_msg or '').lower()
                                     if any(kw in r_lower for kw in ['sfpoint', 'napsf', 'mua chương', 'không đủ sfpoint', 'nạp thêm để mua', 'chương vip']) or ('không đủ' in r_lower and 'nạp' in r_lower):
+                                        pw_url, pw_menu = self.resolve_chapter_url(current_chap, fallback_url=current_url, driver=driver)
                                         self.log(f"\n🛑 [CHƯƠNG VIP KHÓA - CẦN NẠP SFPOINT]: {fail_msg}. Đã tắt tab và DỪNG CÀO HOÀN TOÀN NGAY LẬP TỨC!")
+                                        if pw_url or pw_menu:
+                                            self.log(f"   🔗 Link chương bị lỗi: {pw_url or pw_menu}")
                                         self.is_stopped = True
                                         self.pause_event.set()
                                         self.safe_emit_run_on_main(lambda: (
-                                            self.run_btn.setEnabled(True),
+                                            self.set_scraping_ui_state(False),
                                             self.pause_btn.setEnabled(False),
                                             self.stop_btn.setEnabled(False) if hasattr(self, 'stop_btn') else None,
                                             self.refresh_btn.setEnabled(True)
@@ -9845,10 +8516,26 @@ class TruyenScraperApp(QMainWindow):
 
                                     reason_lower = (fail_msg or '').lower()
                                     is_sensitive = any(kw in reason_lower for kw in ['từ ngữ nhạy cảm', 'chờ tác giả chỉnh sửa']) or ('nhạy cảm' in reason_lower and 'chỉnh sửa' in reason_lower)
-                                    is_locked_or_deleted = any(kw in reason_lower for kw in ['bị khóa', 'đã bị xóa', 'không tồn tại', 'chưa ra'])
+                                    is_locked_or_deleted = bool(cur_st.get('is_permanent') or chap_status.get('is_permanent')) or any(kw in reason_lower for kw in ['bị khóa', 'đã bị xóa', 'không tồn tại', 'chưa ra', 'kiểm duyệt', 'bị ẩn', 'chưa được mở khóa'])
 
-                                    # CHỈ TỰ ĐỘNG BỎ QUA NẾU LÀ NỘI DUNG BỊ KHÓA VĨNH VIỄN HOẶC NHẠY CẢM KHÔNG THỂ ĐỌC ĐƯỢC
-                                    if is_sensitive or is_locked_or_deleted:
+                                    # Nếu là chương bị khóa / VIP / xóa từ nguồn (không phải nhạy cảm tạm thời) -> Dừng cào ngay
+                                    if is_locked_or_deleted and not is_sensitive:
+                                        self.log(f"\n🛑 [GẶP CHƯƠNG BỊ KHÓA / VIP - DỪNG CÀO] (Chương {current_chap}): {fail_msg}")
+                                        if getattr(self, 'is_running_batch', False):
+                                            self.log("   ⏭️ [Cào hàng loạt]: Dừng truyện hiện tại và tự động chuyển sang truyện tiếp theo...")
+                                        else:
+                                            self.is_stopped = True
+                                            self.pause_event.set()
+                                            self.safe_emit_run_on_main(lambda: (
+                                                self.set_scraping_ui_state(False),
+                                                self.pause_btn.setEnabled(False),
+                                                self.stop_btn.setEnabled(False) if hasattr(self, 'stop_btn') else None,
+                                                self.refresh_btn.setEnabled(True)
+                                            ))
+                                        break
+
+                                    # CHỈ TỰ ĐỘNG BỎ QUA NẾU LÀ NỘI DUNG NHẠY CẢM (TỐI ĐA 2 CHƯƠNG)
+                                    if is_sensitive:
                                         self.log(f"\n⚠️ CẢNH BÁO: Chương {current_chap} bị khóa nội dung từ nguồn ({fail_msg}).")
                                         cur_cid_val = ""
                                         try:
@@ -9873,12 +8560,20 @@ class TruyenScraperApp(QMainWindow):
                                         if not fail_title or fail_title in ['-', '_', '...']:
                                             fail_title = f"Chương {current_chap}"
 
+                                        safe_err_url = ""
+                                        try:
+                                            safe_err_url = driver.current_url or ""
+                                        except Exception:
+                                            pass
+                                        fail_chap_url, fail_menu_url = self.resolve_chapter_url(current_chap, fallback_url=safe_err_url or current_url, driver=driver)
                                         saved_fail_file = self.write_failed_chapter_output(
-                                            directory, current_chap, fail_title, fail_msg, driver.current_url,
+                                            directory, current_chap, fail_title, fail_msg, fail_chap_url or safe_err_url or current_url,
                                             overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap
                                         )
                                         if saved_fail_file:
                                             self.log(f"   💾 ĐÃ GHI CHƯƠNG LỖI CÓ ĐÁNH DẤU VÀO: {saved_fail_file}")
+                                            if fail_chap_url or fail_menu_url:
+                                                self.log(f"   🔗 Link chương bị lỗi đã lưu: {fail_chap_url or fail_menu_url}")
                                             if hasattr(self, 'last_saved_chap') and self.last_saved_chap is not None and self.last_saved_chap >= current_chap:
                                                 current_chap = self.last_saved_chap
 
@@ -9967,6 +8662,17 @@ class TruyenScraperApp(QMainWindow):
                                 if not server_fixed and (fail_status == 'stale' or cur_st.get('status') == 'stale'):
                                     self.log(f"   🔄 Chương {current_chap} có dấu hiệu kẹt DOM cũ sau 3 lần F5 -> Kích hoạt cơ chế thoát kẹt mục lục chuẩn...")
                                     canon_target = self.find_canonical_chapter(current_chap)
+                                    unv_first, unv_first_idx, unv_first_chap = self.find_first_unvisited_canonical(visited_cids)
+                                    canon_list_st = getattr(self, 'stv_canonical_chapters', None) or []
+                                    if unv_first and canon_target and canon_target in canon_list_st:
+                                        if unv_first_idx < canon_list_st.index(canon_target):
+                                            canon_target = unv_first
+                                            if unv_first_chap is not None:
+                                                current_chap = unv_first_chap
+                                    elif unv_first and not canon_target:
+                                        canon_target = unv_first
+                                        if unv_first_chap is not None:
+                                            current_chap = unv_first_chap
                                     if canon_target and canon_target.get('url'):
                                         target_u = canon_target['url']
                                         if not target_u.startswith('http'):
@@ -9993,21 +8699,53 @@ class TruyenScraperApp(QMainWindow):
                                             except Exception:
                                                 pass
 
-                                    # Nếu vẫn kẹt ở CID cũ đã cào trong visited_cids -> Bỏ qua chương cũ và chuyển tiếp sang chương sau
+                                    # Nếu vẫn kẹt ở CID cũ đã cào trong visited_cids -> Chuyển thẳng tới chương chưa cào tiếp theo trong mục lục chuẩn
                                     if not server_fixed:
-                                        c_cid = str(driver.execute_script("return window.currentid || '';") or '')
+                                        c_cid = str(cur_st.get('visited_cid') or driver.execute_script("return window.currentid || '';") or '')
                                         if c_cid and c_cid in visited_cids:
-                                            self.log(f"   👉 Trang hiện tại mang CID cũ ({c_cid}) đã cào trước đó. Tự động chuyển tiếp sang Chương {current_chap + 1}...")
-                                            cur_cid_val = c_cid
-                                            success = True
-                                            break
+                                            unv_entry, unv_idx_st, unv_chap = self.find_first_unvisited_canonical(visited_cids)
+                                            if unv_entry and unv_entry.get('url'):
+                                                u_t = unv_entry['url']
+                                                if not u_t.startswith('http'):
+                                                    import urllib.parse
+                                                    u_t = urllib.parse.urljoin(driver.current_url, u_t)
+                                                self.log(f"   👉 Trang hiện tại mang CID cũ ({c_cid}) đã cào trước đó -> Chuyển thẳng tới chương chưa cào: {unv_entry.get('title', '')} ({u_t})")
+                                                current_url = u_t
+                                                driver.get(u_t)
+                                                self.wait_for_page(2.5)
+                                                self.canon_cursor_idx = unv_idx_st
+                                                if unv_chap is not None:
+                                                    current_chap = unv_chap
+                                                self.just_ajax_navigated = False
+                                                retry_count = 0
+                                                self._jumped_unvisited = True
+                                                success = True
+                                                break
+                                            elif getattr(self, 'stv_canonical_chapters', None):
+                                                self.log(f"   🏁 Trang hiện tại mang CID cũ ({c_cid}) và toàn bộ mục lục chuẩn đã cào xong -> HẾT TRUYỆN!")
+                                                self._all_canon_done = True
+                                                success = True
+                                                break
+                                            else:
+                                                self.log(f"   👉 Trang hiện tại mang CID cũ ({c_cid}) đã cào trước đó. Tự động chuyển tiếp sang Chương {current_chap + 1}...")
+                                                cur_cid_val = c_cid
+                                                success = True
+                                                break
 
                             if server_fixed:
                                 html = driver.page_source
                                 soup = BeautifulSoup(html, 'html.parser')
                                 title_tag = soup.find(id='bookchapnameholder')
                                 raw_title = title_tag.text.strip() if title_tag else ""
-                                title_text = self.get_canonical_chapter_title(current_chap, raw_title)
+                                _sf_cid = ""
+                                try:
+                                    _sf_cid = str(driver.execute_script("return window.currentid || '';") or '')
+                                    if not _sf_cid:
+                                        _m_sf = re.search(r'/(?:ttruyen|truyen)/[^/]+/[^/]+/[^/]+/(\d+)/?', driver.current_url)
+                                        if _m_sf: _sf_cid = _m_sf.group(1)
+                                except Exception:
+                                    pass
+                                title_text = self.get_canonical_chapter_title(current_chap, raw_title, cur_cid=_sf_cid)
                                 content_container = soup.find('div', id='content-container')
                                 content_block = (
                                     content_container.find('div', class_='contentbox') or
@@ -10065,23 +8803,27 @@ class TruyenScraperApp(QMainWindow):
                                         if not fail_title or fail_title in ['-', '_', '...']:
                                             fail_title = f"Chương {current_chap}"
 
+                                        fail_chap_url, fail_menu_url = self.resolve_chapter_url(current_chap, fallback_url=safe_driver_url or current_url, driver=driver)
+                                        saved_err_url = fail_chap_url or safe_driver_url or current_url or fail_menu_url
                                         self.log(f"   ⏳ [HOÃN CÀO]: Tạm hoãn Chương {current_chap} ('{fail_title}') vào Hàng Đợi Thử Lại (Pass 2 cuối ca)...")
                                         if not hasattr(self, 'deferred_retry_chapters'):
                                             self.deferred_retry_chapters = []
                                         self.deferred_retry_chapters.append({
                                             "chap_num": current_chap,
                                             "title": fail_title,
-                                            "url": safe_driver_url,
+                                            "url": saved_err_url,
                                             "fail_msg": fail_msg,
                                             "directory": directory,
                                             "out_format": out_format
                                         })
                                         saved_fail_file = self.write_failed_chapter_output(
-                                            directory, current_chap, fail_title, f"Tạm hoãn do quá tải STV (mã 4002): {fail_msg}", safe_driver_url,
+                                            directory, current_chap, fail_title, f"Tạm hoãn do quá tải STV (mã 4002): {fail_msg}", saved_err_url,
                                             overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap
                                         )
                                         if saved_fail_file:
                                             self.log(f"   💾 Đã ghi file tạm đánh dấu: {saved_fail_file}")
+                                            if saved_err_url:
+                                                self.log(f"   🔗 Link chương bị lỗi đã lưu: {saved_err_url}")
                                             if hasattr(self, 'last_saved_chap') and self.last_saved_chap is not None and self.last_saved_chap >= current_chap:
                                                 current_chap = self.last_saved_chap
 
@@ -10114,8 +8856,7 @@ class TruyenScraperApp(QMainWindow):
                                         fail_title = cur_st.get('title') or f"Chương {current_chap}"
                                         saved_file = self.write_output(
                                             directory, current_chap, fail_title, u_content,
-                                            out_format=out_format, overwrite_mode=overwrite_mode,
-                                            add_title_prefix=self.add_title_var.get(),
+                                            overwrite_mode=overwrite_mode, out_format=out_format,
                                             cleared_files=cleared_files, start_chap=start_chap
                                         )
                                         self.log(f"   💾 ĐÃ LƯU NỘI DUNG DÁN THỦ CÔNG: {saved_file} ({len(u_content)} ký tự)")
@@ -10133,12 +8874,20 @@ class TruyenScraperApp(QMainWindow):
                                             fail_title = f"Chương {current_chap}"
 
                                         self.log(f"   ⏩ Người dùng đã CHỦ ĐỘNG XÁC NHẬN BỎ QUA Chương {current_chap} ('{fail_title}')...")
+                                        safe_err_url = ""
+                                        try:
+                                            safe_err_url = driver.current_url or ""
+                                        except Exception:
+                                            pass
+                                        fail_chap_url, fail_menu_url = self.resolve_chapter_url(current_chap, fallback_url=safe_err_url or current_url, driver=driver)
                                         saved_fail_file = self.write_failed_chapter_output(
-                                            directory, current_chap, fail_title, fail_msg, driver.current_url,
+                                            directory, current_chap, fail_title, fail_msg, fail_chap_url or safe_err_url or current_url,
                                             overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap
                                         )
                                         if saved_fail_file:
                                             self.log(f"   💾 ĐÃ GHI CHƯƠNG LỖI CÓ ĐÁNH DẤU VÀO: {saved_fail_file}")
+                                            if fail_chap_url or fail_menu_url:
+                                                self.log(f"   🔗 Link chương bị lỗi đã lưu: {fail_chap_url or fail_menu_url}")
                                             if hasattr(self, 'last_saved_chap') and self.last_saved_chap is not None and self.last_saved_chap >= current_chap:
                                                 current_chap = self.last_saved_chap
 
@@ -10230,23 +8979,27 @@ class TruyenScraperApp(QMainWindow):
                                             if not fail_title or fail_title in ['-', '_', '...']:
                                                 fail_title = f"Chương {current_chap}"
 
+                                            fail_chap_url, fail_menu_url = self.resolve_chapter_url(current_chap, fallback_url=safe_driver_url or current_url, driver=driver)
+                                            saved_err_url = fail_chap_url or safe_driver_url or current_url or fail_menu_url
                                             self.log(f"   ⏳ [HOÃN CÀO]: Tạm hoãn Chương {current_chap} ('{fail_title}') vào Hàng Đợi Thử Lại (Pass 2 cuối ca)...")
                                             if not hasattr(self, 'deferred_retry_chapters'):
                                                 self.deferred_retry_chapters = []
                                             self.deferred_retry_chapters.append({
                                                 "chap_num": current_chap,
                                                 "title": fail_title,
-                                                "url": driver.current_url,
+                                                "url": saved_err_url,
                                                 "fail_msg": fail_msg,
                                                 "directory": directory,
                                                 "out_format": out_format
                                             })
                                             saved_fail_file = self.write_failed_chapter_output(
-                                                directory, current_chap, fail_title, f"Tạm hoãn do lỗi tải STV: {fail_msg}", driver.current_url,
+                                                directory, current_chap, fail_title, f"Tạm hoãn do lỗi tải STV: {fail_msg}", saved_err_url,
                                                 overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap
                                             )
                                             if saved_fail_file:
                                                 self.log(f"   💾 Đã ghi file tạm đánh dấu: {saved_fail_file}")
+                                                if saved_err_url:
+                                                    self.log(f"   🔗 Link chương bị lỗi đã lưu: {saved_err_url}")
                                                 if hasattr(self, 'last_saved_chap') and self.last_saved_chap is not None and self.last_saved_chap >= current_chap:
                                                     current_chap = self.last_saved_chap
 
@@ -10279,8 +9032,7 @@ class TruyenScraperApp(QMainWindow):
                                             fail_title = cur_st.get('title') or f"Chương {current_chap}"
                                             saved_file = self.write_output(
                                                 directory, current_chap, fail_title, u_content,
-                                                out_format=out_format, overwrite_mode=overwrite_mode,
-                                                add_title_prefix=self.add_title_var.get(),
+                                                overwrite_mode=overwrite_mode, out_format=out_format,
                                                 cleared_files=cleared_files, start_chap=start_chap
                                             )
                                             self.log(f"   💾 ĐÃ LƯU NỘI DUNG DÁN THỦ CÔNG: {saved_file} ({len(u_content)} ký tự)")
@@ -10298,12 +9050,16 @@ class TruyenScraperApp(QMainWindow):
                                                 fail_title = f"Chương {current_chap}"
 
                                             self.log(f"   ⏩ Người dùng đã CHỦ ĐỘNG XÁC NHẬN BỎ QUA Chương {current_chap} ('{fail_title}')...")
+                                            fail_chap_url, fail_menu_url = self.resolve_chapter_url(current_chap, fallback_url=safe_driver_url or current_url, driver=driver)
+                                            saved_err_url = fail_chap_url or safe_driver_url or current_url or fail_menu_url
                                             saved_fail_file = self.write_failed_chapter_output(
-                                                directory, current_chap, fail_title, fail_msg, driver.current_url,
+                                                directory, current_chap, fail_title, fail_msg, saved_err_url,
                                                 overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap
                                             )
                                             if saved_fail_file:
                                                 self.log(f"   💾 ĐÃ GHI CHƯƠNG LỖI CÓ ĐÁNH DẤU VÀO: {saved_fail_file}")
+                                                if saved_err_url:
+                                                    self.log(f"   🔗 Link chương bị lỗi đã lưu: {saved_err_url}")
                                                 if hasattr(self, 'last_saved_chap') and self.last_saved_chap is not None and self.last_saved_chap >= current_chap:
                                                     current_chap = self.last_saved_chap
 
@@ -10444,7 +9200,7 @@ class TruyenScraperApp(QMainWindow):
                     # Nếu sau khi ấn next không ra chương hoặc chưa load kịp, sai so với lúc đầu quét hoặc số chương không trùng với file
                     is_toc_mismatch = False
                     mismatch_msg = ""
-                    canon_list = getattr(self, 'stv_canonical_chapters', None)
+                    canon_list = None if getattr(self, '_active_lap_ho_chap', None) else getattr(self, 'stv_canonical_chapters', None)
                     if canon_list and current_chap is not None and current_chap > len(canon_list):
                         try:
                             tgt_h = (self.target_source_identity or {}).get('host')
@@ -10504,8 +9260,8 @@ class TruyenScraperApp(QMainWindow):
                                 driver.get(u_target)
                                 self.wait_for_page(2.5)
                                 if target_idx != -1:
-                                    has_ch0 = (canon_list[0].get('chap_num') == 0)
                                     force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+                                    has_ch0 = (canon_list[0].get('chap_num') == 0) and (not force_seq or getattr(self, '_has_ch0_on_disk', False))
                                     if force_seq:
                                         current_chap = target_idx if has_ch0 else (target_idx + 1)
                                     else:
@@ -10526,7 +9282,8 @@ class TruyenScraperApp(QMainWindow):
                         if cur_cid_val and cur_cid_val not in ['0', '1']:
                             cur_canon_idx = next((i for i, it in enumerate(canon_list) if str(it.get('cid', '')).strip() == cur_cid_val), -1)
 
-                        has_ch0 = (canon_list[0].get('chap_num') == 0) if len(canon_list) > 0 else False
+                        force_seq_toc = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
+                        has_ch0 = (canon_list[0].get('chap_num') == 0) and (not force_seq_toc or getattr(self, '_has_ch0_on_disk', False)) if len(canon_list) > 0 else False
                         exp_idx = -1
                         if canon_target and canon_target in canon_list:
                             exp_idx = canon_list.index(canon_target)
@@ -10561,7 +9318,7 @@ class TruyenScraperApp(QMainWindow):
                                                     pass
                                             if hasattr(self, 'chapter_organizer') and self.chapter_organizer:
                                                 self.chapter_organizer.force_sequence = True
-                                            current_chap = cur_canon_idx if has_ch0 else (cur_canon_idx + 1)
+                                            current_chap = max(current_chap + 1, cur_canon_idx if has_ch0 else (cur_canon_idx + 1))
                                         else:
                                             current_chap = dom_num
                                     elif act_num is not None:
@@ -10574,7 +9331,7 @@ class TruyenScraperApp(QMainWindow):
                                                     pass
                                             if hasattr(self, 'chapter_organizer') and self.chapter_organizer:
                                                 self.chapter_organizer.force_sequence = True
-                                            current_chap = cur_canon_idx if has_ch0 else (cur_canon_idx + 1)
+                                            current_chap = max(current_chap + 1, cur_canon_idx if has_ch0 else (cur_canon_idx + 1))
                                         else:
                                             current_chap = act_num
                                     else:
@@ -10861,83 +9618,29 @@ class TruyenScraperApp(QMainWindow):
                     # 2. GIẢ LẬP ĐỌC TỪ TỪ (NẾU BẬT)
                     self.simulate_human_reading(driver)
 
-                    # 2.5 KIỂM TRA PHÂN CHIA PHẦN (MULTI-PART) VÀ CHÈN ĐÁNH DẤU CHUYỂN PHẦN (ĐÃ KHÓA CỨNG VÔ HIỆU HÓA)
-                    if False and auto_part:
-                        org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
-                        r_title = raw_title if raw_title else title_text
-                        r_num = org.extract_main_number(r_title)
-                        is_open_pro = org.is_opening_prologue(r_title)
-                        
-                        vol_m = re.search(r'^(?:' + OPEN_BRACKETS + r'|\s*)?(?:\b(?:Phần|Quyển|Volume|Vol\.?|Tập)\b|\bP\.?|卷)\s*(\d+)', r_title, re.IGNORECASE)
-                        
-                        is_new_part = False
-                        new_p_num = current_part_num
-                        part_tag = ""
-
-                        # Nếu là chương mở đầu tại chương 0 hoặc chương 1 lúc khởi đầu
-                        if (current_chap == 0 or (start_chap <= 1 and current_chap == 1)) and is_open_pro and scraped_in_part == 0:
-                            part_tag = "CHƯƠNG MỞ ĐẦU - PHẦN 1"
-                            is_new_part = True
-                            new_p_num = 1
-                        # Trường hợp 1: Có từ khóa Quyển/Phần rõ ràng và số phần lớn hơn phần hiện tại
-                        elif vol_m and int(vol_m.group(1)) > current_part_num:
-                            new_p_num = int(vol_m.group(1))
-                            is_new_part = True
-                            part_tag = f"BẮT ĐẦU PHẦN {new_p_num}"
-                        # Trường hợp 2: Chương mở đầu / Tiết tử (sau khi đã cào ít nhất 5 chương của phần trước)
-                        elif scraped_in_part >= 5 and is_open_pro:
-                            new_p_num = current_part_num + 1
-                            is_new_part = True
-                            part_tag = f"CHƯƠNG MỞ ĐẦU - PHẦN {new_p_num}"
-                        # Trường hợp 3: Số chương reset về 1 (hoặc <= 3) sau khi phần trước đã đạt >= 5 chương
-                        elif r_num is not None:
-                            if highest_raw_in_part >= 5 and r_num == 1:
-                                new_p_num = current_part_num + 1
-                                is_new_part = True
-                                part_tag = f"BẮT ĐẦU PHẦN {new_p_num}"
-                            elif highest_raw_in_part >= 20 and r_num <= 3 and r_num < (highest_raw_in_part - 15):
-                                new_p_num = current_part_num + 1
-                                is_new_part = True
-                                part_tag = f"BẮT ĐẦU PHẦN {new_p_num}"
-
-                        if is_new_part:
-                            current_part_num = new_p_num
-                            scraped_in_part = 1
-                            highest_raw_in_part = r_num or 0
-                            if hasattr(self, 'chapter_organizer') and self.chapter_organizer:
-                                self.chapter_organizer.set_current_part(current_part_num)
-                                chap_info = self.chapter_organizer.process(title_text, current_chap=current_chap)
-                                chap_type = chap_info.get('type', 'main')
-                                is_no_num = bool(chap_info.get('is_no_num'))
-                            if not force_seq:
-                                self.last_saved_filename = None
-                            self.log(f"   📚 [PHÁT HIỆN CHUYỂN PHẦN]: Bắt đầu Phần/Quyển {current_part_num} (Chương liên tục: {current_chap} | Tiêu đề: '{title_text}')!")
-                            part_header = (
-                                f"==================================================\n"
-                                f"=== [ĐÁNH DẤU CHƯƠNG: {part_tag}] ===\n"
-                                f"Tiêu đề: {title_text}\n"
-                                f"Số chương liên tục: {current_chap}\n"
-                                f"Phần/Quyển: Phần {current_part_num}\n"
-                                f"Thời gian ghi nhận: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                                f"==================================================\n\n"
-                            )
-                            content = f"{part_header}{content}"
-                        else:
-                            scraped_in_part += 1
-                            if r_num is not None:
-                                highest_raw_in_part = max(highest_raw_in_part, r_num)
 
                     # 3. GHI FILE VỚI CƠ CHẾ ĐÁNH DẤU CHƯƠNG TỰ ĐỘNG (VẪN CÀO BÌNH THƯỜNG)
                     SHORT_CHAPTER_THRESHOLD = 1500
                     if not getattr(self, "fast_forward_mode", False):
                         try:
+                            safe_cur_url = ""
+                            try:
+                                if driver:
+                                    safe_cur_url = driver.current_url or ""
+                            except Exception:
+                                pass
+                            chap_err_url, chap_menu_url = self.resolve_chapter_url(current_chap, fallback_url=safe_cur_url or current_url, driver=driver)
+                            marker_url = chap_err_url or safe_cur_url or current_url or chap_menu_url
+
                             if has_illustrations or "[Ảnh minh họa" in content:
                                 # DẠNG 1: CHƯƠNG TRANH MINH HỌA
+                                url_line = f"URL đọc: {marker_url}\n" if marker_url else ""
                                 marked_block = (
                                     f"==================================================\n"
                                     f"=== [ĐÁNH DẤU CHƯƠNG: TRANH MINH HỌA] ===\n"
                                     f"Tiêu đề: {title_text}\n"
                                     f"Số chương: {current_chap}\n"
+                                    f"{url_line}"
                                     f"Thời gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
                                     f"==================================================\n\n"
                                     f"{title_text}\n\n"
@@ -10951,7 +9654,8 @@ class TruyenScraperApp(QMainWindow):
                                 # DẠNG 2: CHƯƠNG PHỤ / NGOẠI TRUYỆN / TIÊU ĐỀ KHÔNG CÓ SỐ CHƯƠNG (Lên khung cảm nghĩ, Binh chủng biến động...)
                                 saved_filename = self.write_sub_chapter_output(
                                     directory, current_chap, title_text, content,
-                                    overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap
+                                    overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap,
+                                    url=marker_url
                                 )
                                 disp_chap = getattr(self, 'last_saved_chap', current_chap)
                                 self.log(f"   ⚠️ [Chương {disp_chap}] Tiêu đề không có số chương ('{title_text}') -> Đã gắn thẻ [CHƯƠNG PHỤ KHÔNG SỐ] vào {saved_filename} để toolsualoi nhận diện!")
@@ -10960,7 +9664,8 @@ class TruyenScraperApp(QMainWindow):
                                 # DẠNG 3: CHƯƠNG NGẮN HƠN BÌNH THƯỜNG (< 1500 ký tự) -> VẪN CÀO BÌNH THƯỜNG NHƯNG GẮN THẺ ĐÁNH DẤU
                                 saved_filename = self.write_short_chapter_output(
                                     directory, current_chap, title_text, content,
-                                    overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap
+                                    overwrite_mode=overwrite_mode, out_format=out_format, cleared_files=cleared_files, start_chap=start_chap,
+                                    url=marker_url
                                 )
                                 disp_chap = getattr(self, 'last_saved_chap', current_chap)
                                 self.log(f"   ⚠️ [Chương {disp_chap}] Nội dung ngắn ({len_c} ký tự < {SHORT_CHAPTER_THRESHOLD}) -> Đã gắn thẻ [THÔNG BÁO / CHƯƠNG NGẮN] vào {saved_filename} để toolsualoi nhận diện!")
@@ -11036,7 +9741,12 @@ class TruyenScraperApp(QMainWindow):
                     
                 except (WebDriverException, InvalidSessionIdException, urllib3.exceptions.MaxRetryError, urllib3.exceptions.NewConnectionError, ConnectionRefusedError, ConnectionError):
                     self.log("⚠️ Mất kết nối trình duyệt. Đang khôi phục lại...")
-                    self.safe_quit_driver(driver)
+                    try:
+                        if hasattr(self, 'safe_quit_driver'):
+                            self.safe_quit_driver(driver)
+                        else:
+                            driver.quit()
+                    except: pass
                     self.driver = None
                     driver = self.get_or_create_driver()
                     retry_count += 1
@@ -11048,17 +9758,39 @@ class TruyenScraperApp(QMainWindow):
                 self.log(f"❌ Lỗi: Không thể cào chương {current_chap}. Dừng cào để KHÔNG BỎ QUA chương nào!")
                 break
 
+            if getattr(self, "_all_canon_done", False):
+                self._all_canon_done = False
+                break
+
+            if getattr(self, "_jumped_unvisited", False):
+                self._jumped_unvisited = False
+                continue
+
             # --- BẢN ĐỒ THAO TÁC CHUYỂN CHƯƠNG, TỐC ĐỘ VÀNG & DỰ PHÒNG VỀ MENU (PHẦN 4, 5, 7 BÁO CÁO) ---
+            if getattr(self, "is_stopped", False):
+                break
+
             if user_specified_end and current_chap >= end_chap:
                 self.log(f"   🏁 Đã cào xong chương cuối cùng theo yêu cầu của bạn (Đến chương = {end_chap}). Kết thúc phiên cào!")
                 break
 
             if (not user_specified_end) or current_chap < end_chap:
+                if getattr(self, "is_stopped", False):
+                    break
+
                 # Tốc độ vàng (Golden Pacing): 1.2s - 1.8s kèm Jitter ±0.3s (~1800-2200 chương/giờ, tránh lỗi 4002 & Captcha Code 21)
                 if not self.sim_scroll_var.get():
                     golden_delay = random.uniform(1.2, 1.8) + random.uniform(-0.2, 0.3)
-                    time.sleep(max(1.0, golden_delay))
-                    
+                    g_wait = max(1.0, golden_delay)
+                    t_start = time.time()
+                    while time.time() - t_start < g_wait:
+                        if getattr(self, "is_stopped", False):
+                            break
+                        time.sleep(0.1)
+
+                if getattr(self, "is_stopped", False):
+                    break
+
                 next_found = False
                 max_next_retries = 3
 
@@ -11093,6 +9825,7 @@ class TruyenScraperApp(QMainWindow):
                 expected_next = None
                 expected_cid = None
                 expected_url = None
+                expected_next_idx = -1
                 if self.stv_canonical_chapters:
                     expected_next = self.get_next_canonical_entry(
                         current_cid=cur_cid_val,
@@ -11108,6 +9841,8 @@ class TruyenScraperApp(QMainWindow):
                             if not (visited_cids and c_cid and c_cid in visited_cids):
                                 expected_next = cand
                     if expected_next:
+                        if expected_next in self.stv_canonical_chapters:
+                            expected_next_idx = self.stv_canonical_chapters.index(expected_next)
                         expected_cid = str(expected_next.get('cid', '') or '')
                         expected_url = expected_next.get('url', '')
                         if expected_url and not expected_url.startswith('http'):
@@ -11115,6 +9850,8 @@ class TruyenScraperApp(QMainWindow):
                             expected_url = urllib.parse.urljoin(driver.current_url, expected_url)
 
                 for next_attempt in range(max_next_retries):
+                    if getattr(self, "is_stopped", False):
+                        break
                     if getattr(self, "driver", None) and driver != self.driver:
                         driver = self.driver
                         try:
@@ -11179,25 +9916,45 @@ class TruyenScraperApp(QMainWindow):
 
                         if is_st_next_correct:
                             # Nhấp trực tiếp vào nút Next
-                            old_url = driver.current_url
-                            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", next_btn)
-                            time.sleep(0.1)
-                            driver.execute_script("arguments[0].click();", next_btn)
+                            try:
+                                old_url = driver.current_url
+                                driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", next_btn)
+                                time.sleep(0.1)
+                                driver.execute_script("arguments[0].click();", next_btn)
+                            except (InvalidSessionIdException, WebDriverException):
+                                self.log("⚠️ Trình duyệt Chrome đã bị đóng hoặc mất kết nối.")
+                                self.is_stopped = True
+                                break
 
                             nav_success = False
                             for _w in range(25):
+                                if getattr(self, "is_stopped", False):
+                                    break
                                 time.sleep(0.3)
-                                cur_u = driver.current_url
+                                try:
+                                    cur_u = driver.current_url
+                                except (InvalidSessionIdException, WebDriverException):
+                                    self.log("⚠️ Trình duyệt Chrome đã bị đóng hoặc mất kết nối.")
+                                    self.is_stopped = True
+                                    break
                                 if is_overview_link(cur_u):
                                     break
-                                if self.is_stv_chapter_ready(driver, current_chap=current_chap + 1):
+                                if self.is_stv_chapter_ready(driver, current_chap=current_chap + 1, expected_canon_idx=expected_next_idx if expected_next_idx != -1 else None):
                                     nav_success = True
                                     break
                                 if cur_u != old_url and not is_overview_link(cur_u):
                                     nav_success = True
                                     break
 
-                            cur_u = driver.current_url
+                            if getattr(self, 'is_stopped', False):
+                                break
+
+                            try:
+                                cur_u = driver.current_url
+                            except (InvalidSessionIdException, WebDriverException):
+                                self.log("⚠️ Trình duyệt Chrome đã bị đóng hoặc mất kết nối.")
+                                self.is_stopped = True
+                                break
                             is_cid_ok = True
                             if expected_cid:
                                 is_cid_ok = (expected_cid in cur_u) or (st_cid and st_cid == expected_cid)
@@ -11238,11 +9995,18 @@ class TruyenScraperApp(QMainWindow):
 
                                     if swift_ok:
                                         for _sw in range(25):
+                                            if getattr(self, "is_stopped", False):
+                                                break
                                             time.sleep(0.15)
-                                            cur_u = driver.current_url
+                                            try:
+                                                cur_u = driver.current_url
+                                            except (InvalidSessionIdException, WebDriverException):
+                                                self.log("⚠️ Trình duyệt Chrome đã bị đóng hoặc mất kết nối.")
+                                                self.is_stopped = True
+                                                break
                                             if is_overview_link(cur_u):
                                                 break
-                                            if self.is_stv_chapter_ready(driver, current_chap=current_chap + 1):
+                                            if self.is_stv_chapter_ready(driver, current_chap=current_chap + 1, expected_canon_idx=expected_next_idx if expected_next_idx != -1 else None):
                                                 current_url = cur_u if cur_u != old_url else expected_url
                                                 self.just_ajax_navigated = True
                                                 next_found = True
@@ -11297,11 +10061,13 @@ class TruyenScraperApp(QMainWindow):
 
                                     if swift_ok:
                                         for _sw in range(25):
+                                            if getattr(self, "is_stopped", False):
+                                                break
                                             time.sleep(0.15)
                                             cur_u = driver.current_url
                                             if is_overview_link(cur_u):
                                                 break
-                                            if self.is_stv_chapter_ready(driver, current_chap=current_chap + 1):
+                                            if self.is_stv_chapter_ready(driver, current_chap=current_chap + 1, expected_canon_idx=expected_next_idx if expected_next_idx != -1 else None):
                                                 current_url = cur_u if cur_u != old_url else expected_url
                                                 self.just_ajax_navigated = True
                                                 next_found = True
@@ -11334,10 +10100,21 @@ class TruyenScraperApp(QMainWindow):
                             except Exception:
                                 break
 
+                if next_found and getattr(self, 'stv_canonical_chapters', None):
+                    if expected_next_idx != -1:
+                        self.canon_cursor_idx = expected_next_idx
+                    else:
+                        _m_nxt = re.search(r'/(?:ttruyen|truyen)/[^/]+/[^/]+/[^/]+/(\d+)/?', str(current_url or ''))
+                        if _m_nxt:
+                            _nc = _m_nxt.group(1)
+                            _nidx = next((i for i, it in enumerate(self.stv_canonical_chapters) if str(it.get('cid', '')).strip() == _nc), -1)
+                            if _nidx != -1:
+                                self.canon_cursor_idx = _nidx
+
                 # BỌC NHIỀU LỚP KIỂM TRA ĐỂ XÁC NHẬN HẾT TRUYỆN (THEO YÊU CẦU NGƯỜI DÙNG):
                 # 1. Nút Next trỏ về trang tổng quan truyện (đã đối soát qua 2-3 lần thử cuộn/F5 ở trên).
                 # 2. Mở trực tiếp trang Menu Mục Lục (TOC) để kiểm tra xem đã là chương cuối cùng của danh sách chưa!
-                if not next_found:
+                if not next_found and not getattr(self, "is_stopped", False):
                     self.log(f"🔍 [Đối soát hết truyện]: Nút Next trỏ về trang tổng quan truyện hoặc /0/.")
                     self.log(f"   👉 Đang mở Menu Mục Lục để kiểm tra xem đã là chương cuối cùng của truyện chưa (xác nhận lại cho chắc)...")
                     try:
@@ -11523,13 +10300,15 @@ class TruyenScraperApp(QMainWindow):
                         self.log("ℹ️ Chế độ 'Cào từ đầu' -> Bỏ qua đối soát đổi tên thư mục và banner hoàn thành.")
                     break
 
-            has_canon = bool(getattr(self, 'stv_canonical_chapters', None))
+            if getattr(self, "is_stopped", False):
+                break
+
+            self._active_lap_ho_chap = None
             force_seq = bool(getattr(self, 'force_sequence_var', None) and self.force_sequence_var.get())
-            auto_part = False
 
             if current_chap == 0:
                 current_chap = 1
-            elif has_canon or force_seq or not is_no_num:
+            elif force_seq or not is_no_num:
                 current_chap += 1
             else:
                 self.log(f"   ℹ️ [Chương phụ không số] Giữ nguyên bộ đếm chương chính: current_chap = {current_chap}")
@@ -11541,6 +10320,7 @@ class TruyenScraperApp(QMainWindow):
         # --- PASS 2: QUÉT LẠI CÁC CHƯƠNG ĐÃ TẠM HOÃN (DEFERRED RETRY SWEEP) ---
         deferred_list = getattr(self, 'deferred_retry_chapters', []) or []
         if deferred_list and not getattr(self, 'is_stopped', False) and driver:
+            self.canon_cursor_idx = -1
             self.log("\n" + "="*70)
             self.log(f"🔄 [PASS 2]: Bắt đầu cào quét vét {len(deferred_list)} chương đã tạm hoãn do lỗi quá tải 4002...")
             self.log("="*70)
@@ -11627,26 +10407,41 @@ class TruyenScraperApp(QMainWindow):
                         body_text = re.sub(r'Đọc truyện tại\s+\S+', '', body_text, flags=re.IGNORECASE)
                         body_text = decode_sangtacviet_font(driver, body_text, logger=None)
                         if len(body_text) >= 150:
-                            saved_path = self.write_output(
-                                directory, d_chap, d_title, body_text,
-                                out_format=out_format, overwrite_mode=True,
-                                add_title_prefix=self.add_title_var.get(),
-                                cleared_files=cleared_files, start_chap=start_chap
+                            saved_path = self.update_or_replace_chapter_in_file(
+                                directory=directory,
+                                chap_num=d_chap,
+                                title_text=d_title,
+                                content=body_text,
+                                out_format=out_format,
+                                add_title=self.add_title_var.get() if hasattr(self, 'add_title_var') else True
                             )
                             fixed_count += 1
-                            self.log(f"   ✅ [PASS 2 THÀNH CÔNG] Đã phục hồi và ghi đè Chương {d_chap}: {saved_path}")
+                            self.log(f"   ✅ [PASS 2 THÀNH CÔNG] Đã phục hồi và thay thế Chương {d_chap}: {saved_path}")
                             continue
                     
+                    res_chap_u, res_menu_u = self.resolve_chapter_url(d_chap, fallback_url=d_url, driver=driver)
+                    final_fail_u = res_chap_u or d_url or res_menu_u
+                    if final_fail_u:
+                        item["url"] = final_fail_u
+                        self.attach_url_to_chapter_marker(directory, d_chap, final_fail_u, out_format=out_format)
                     remaining_deferred.append(item)
-                    self.log(f"   ❌ [PASS 2] Chương {d_chap} vẫn chưa thể tải được sau khi quét vét.")
+                    self.log(f"   ❌ [PASS 2] Chương {d_chap} vẫn chưa thể tải được sau khi quét vét.{f' (Link: {final_fail_u})' if final_fail_u else ''}")
                 except Exception as e:
+                    res_chap_u, res_menu_u = self.resolve_chapter_url(d_chap, fallback_url=d_url, driver=driver)
+                    final_fail_u = res_chap_u or d_url or res_menu_u
+                    if final_fail_u:
+                        item["url"] = final_fail_u
+                        self.attach_url_to_chapter_marker(directory, d_chap, final_fail_u, out_format=out_format)
                     remaining_deferred.append(item)
-                    self.log(f"   ⚠️ [PASS 2] Lỗi khi thử lại Chương {d_chap}: {e}")
+                    self.log(f"   ⚠️ [PASS 2] Lỗi khi thử lại Chương {d_chap}: {e}{f' (Link: {final_fail_u})' if final_fail_u else ''}")
             
             self.deferred_retry_chapters = remaining_deferred
             self.log(f"\n📊 [KẾT QUẢ PASS 2]: Đã cứu thành công {fixed_count}/{len(deferred_list)} chương tạm hoãn.")
             if remaining_deferred:
-                rem_chaps_str = ", ".join(f"Chương {it['chap_num']}" for it in remaining_deferred)
+                rem_chaps_str = ", ".join(
+                    f"Chương {it['chap_num']} ({it['url']})" if it.get('url') else f"Chương {it['chap_num']}"
+                    for it in remaining_deferred
+                )
                 self.log(f"⚠️ Vẫn còn {len(remaining_deferred)} chương cần kiểm tra: {rem_chaps_str}")
 
         # Nếu cào xong bình thường (không bị dừng), chỉ cào tiếp mới đối soát đổi tên hoàn thành
@@ -11680,28 +10475,28 @@ class TruyenScraperApp(QMainWindow):
                 self.log("\n✅ ĐÃ HOÀN THÀNH TẤT CẢ!")
                 should_close = getattr(self, 'close_browser_var', None) and self.close_browser_var.get()
 
-            if should_close and self.driver:
-                self.safe_quit_driver()
-                self.clear_browser_session()
+            if should_close and getattr(self, 'driver', None):
+                if hasattr(self, 'safe_quit_driver'):
+                    self.safe_quit_driver()
+                else:
+                    try:
+                        self.driver.quit()
+                    except:
+                        pass
+                    self.driver = None
+                    self.clear_browser_session()
                 self.log("🌐 Đã đóng trình duyệt.")
             else:
                 self.log("🌐 Trình duyệt vẫn đang mở để bạn có thể cào tiếp truyện khác.")
             
             # Tự động làm sạch bộ nhớ phiên cũ để sẵn sàng cào tiếp truyện khác mà không cần khởi động lại tool
             if hasattr(self, 'reset_crawler_session_state'):
-                self.reset_crawler_session_state(clear_organizer=False)
+                self.reset_crawler_session_state(clear_organizer=True)
             try:
                 import gc
                 gc.collect()
             except Exception:
                 pass
-
-            self.safe_emit_run_on_main(lambda: self.set_scraping_ui_state(False))
-            self.safe_emit_run_on_main(lambda: self.refresh_btn.setEnabled(True))
-            self.safe_emit_run_on_main(lambda: self.stop_btn.setEnabled(False) if hasattr(self, 'stop_btn') else None)
-            self.safe_emit_run_on_main(lambda: self.pause_btn.setEnabled(False))
-
-            self.is_auto_start_mode = False
 
             # Tự động kích hoạt chuyển sang truyện tiếp theo nếu đang chạy hàng loạt theo danh sách TXT
             if not getattr(self, 'is_stopped', False) and getattr(self, 'is_running_batch', False):
@@ -11710,18 +10505,39 @@ class TruyenScraperApp(QMainWindow):
         except RuntimeError:
             # Qt widget đã bị xóa (cửa sổ đã đóng) — bỏ qua cleanup
             pass
+        finally:
+            self.is_stopped = True
+            self.is_crawling = False
+            self.is_paused = False
+            self.is_auto_start_mode = False
+            self.safe_emit_run_on_main(lambda: self.set_scraping_ui_state(False))
+            self.safe_emit_run_on_main(lambda: self.refresh_btn.setEnabled(True) if hasattr(self, 'refresh_btn') else None)
+            self.safe_emit_run_on_main(lambda: self.stop_btn.setEnabled(False) if hasattr(self, 'stop_btn') else None)
+            self.safe_emit_run_on_main(lambda: self.pause_btn.setEnabled(False) if hasattr(self, 'pause_btn') else None)
+            self.safe_emit_run_on_main(lambda: self.pause_btn.setText("⏸ TẠM DỪNG") if hasattr(self, 'pause_btn') else None)
 
     def extract_chapter_content_from_page(self, driver, expected_chap_num=None):
         """
         Trích xuất và làm sạch nội dung cùng tiêu đề của chương đang mở trên trình duyệt.
         Bóc tách các bẫy tàng hình, giải mã font STV và trả về (title_text, content).
         """
+        from bs4 import BeautifulSoup
+        pass
+        
         html = driver.page_source
         soup = BeautifulSoup(html, 'html.parser')
         
         title_tag = soup.find(id='bookchapnameholder')
         raw_title = title_tag.text.strip() if title_tag else ""
-        title_text = self.get_canonical_chapter_title(expected_chap_num or 1, raw_title)
+        _ex_cid = ""
+        try:
+            _ex_cid = str(driver.execute_script("return window.currentid || '';") or '')
+            if not _ex_cid:
+                _m_ex = re.search(r'/(?:ttruyen|truyen)/[^/]+/[^/]+/[^/]+/(\d+)/?', driver.current_url)
+                if _m_ex: _ex_cid = _m_ex.group(1)
+        except Exception:
+            pass
+        title_text = self.get_canonical_chapter_title(expected_chap_num or 1, raw_title, cur_cid=_ex_cid)
         
         content_container = soup.find('div', id='content-container')
         content_block = None
@@ -11799,10 +10615,19 @@ class TruyenScraperApp(QMainWindow):
         return title_text, content
 
     def start_refill_missing_chapters(self, missing_items, directory=None):
-        """Khởi động luồng chạy cào bù các chương bị thiếu / đánh dấu lỗi."""
+        """Khởi động luồng chạy cào bù các chương bị thiếu / đánh dấu lỗi (độc lập với cào bình thường)."""
+        if getattr(self, 'is_refilling', False):
+            self.log("⚠️ Tiến trình cào bù đang chạy rồi!")
+            return
+        if getattr(self, 'is_crawling', False):
+            self.log("⚠️ Đang có tiến trình cào bình thường đang chạy, không thể chạy cào bù song song!")
+            return
         if not missing_items:
             self.log("⚠️ Không có chương nào được chọn để cào bù.")
             return
+
+        if hasattr(self, 'url_debounce_timer') and self.url_debounce_timer.isActive():
+            self.url_debounce_timer.stop()
 
         if not directory:
             directory = self.save_dir.get().strip() if hasattr(self, 'save_dir') else ""
@@ -11827,6 +10652,13 @@ class TruyenScraperApp(QMainWindow):
                             url = json.load(f).get("novel_url", "")
                     except Exception:
                         pass
+            if not url:
+                for it in missing_items:
+                    cand_u = (it.get('novel_url') or it.get('url') or '').strip()
+                    if cand_u:
+                        ident_c = extract_stv_novel_identity(cand_u)
+                        url = ident_c.get('menu_url') or cand_u
+                        break
 
         if not url:
             QMessageBox.warning(
@@ -11839,16 +10671,30 @@ class TruyenScraperApp(QMainWindow):
                 self.url_entry.setFocus()
             return
 
-        if hasattr(self, 'url_entry') and not self.url_entry.text().strip():
+        if hasattr(self, 'set_url_entry_silently'):
+            if hasattr(self, 'url_entry') and not self.url_entry.text().strip():
+                self.set_url_entry_silently(url)
+            else:
+                self._last_checked_url = extract_stv_novel_identity(url).get('menu_url') or normalize_stv_url(url)
+        elif hasattr(self, 'url_entry') and not self.url_entry.text().strip():
+            self.url_entry.blockSignals(True)
             self.url_entry.setText(url)
+            self.url_entry.blockSignals(False)
 
         out_format = self.format_var.get() if hasattr(self, 'format_var') else "Cũ"
 
+        # Khóa cờ tự động / cào nối tiếp để chỉ chạy cào bù, tuyệt đối không kích hoạt cào bình thường
+        self.is_refilling = True
+        self.is_auto_start_mode = False
+        self.is_running_batch = False
+        self.is_crawling_next = False
         self.is_stopped = False
         self.is_paused = False
         self.pause_event.set()
         self.set_scraping_ui_state(True)
-        self.run_btn.setEnabled(False)
+        if hasattr(self, 'run_btn') and self.run_btn:
+            self.run_btn.setEnabled(False)
+            self.run_btn.setText("🩹 ĐANG CÀO BÙ...")
         self.pause_btn.setEnabled(True)
         if hasattr(self, 'stop_btn'):
             self.stop_btn.setEnabled(True)
@@ -11861,6 +10707,165 @@ class TruyenScraperApp(QMainWindow):
             daemon=True
         ).start()
 
+    def _refill_try_click_load(self, driver):
+        """Click nút 'Nhấp vào để tải chương' nếu trang STV yêu cầu bấm để nạp nội dung."""
+        try:
+            driver.execute_script(r"""
+                let c = document.getElementById('content-container');
+                if (c && (c.innerText || '').toLowerCase().includes('nhấp vào để tải chương')) {
+                    let target = c.querySelector('center, a, button') || c;
+                    target.click();
+                }
+            """)
+        except Exception:
+            pass
+
+    def _refill_check_page_entered(self, driver, expected_host="", expected_bookid=""):
+        """
+        Kiểm tra sau khi truy cập link chương xem trình duyệt có vào được trang đọc hợp lệ không.
+        Trả về tuple: (entered: bool, fail_reason: str)
+        """
+        try:
+            cur_u = (driver.current_url or "").strip()
+        except Exception as e:
+            return False, f"Không đọc được URL trình duyệt ({e})"
+
+        if not cur_u or cur_u.startswith(("about:", "data:", "chrome:", "chrome-error:")):
+            return False, f"Không vào được trang ({cur_u or 'trống'})"
+
+        try:
+            page_diag = driver.execute_script(r"""
+                let title = (document.title || '').toLowerCase();
+                let bodyText = (document.body ? (document.body.innerText || '') : '').trim();
+                let bodyLower = bodyText.toLowerCase();
+                let pathParts = window.location.pathname.split('/').filter(Boolean);
+                let hasReader = !!(document.getElementById('content-container') || document.getElementById('bookchapnameholder'));
+                let hasMenu = !!(document.getElementById('chapterlist') || document.getElementById('chaptercontainerinner') || document.querySelector('.listchapitem'));
+                let isReaderPath = pathParts.length >= 5 && pathParts[4] !== '0' && pathParts[4] !== '1';
+                return {
+                    title: title,
+                    bodyLen: bodyText.length,
+                    bodyHead: bodyLower.slice(0, 300),
+                    hasReader: hasReader,
+                    hasMenu: hasMenu,
+                    isReaderPath: isReaderPath,
+                    pathParts: pathParts
+                };
+            """)
+        except Exception as e:
+            return False, f"Không kiểm tra được DOM trang ({e})"
+
+        if not page_diag:
+            return False, "Trang trả về DOM rỗng"
+
+        body_head = page_diag.get("bodyHead", "")
+        page_title = page_diag.get("title", "")
+        if any(err in body_head for err in ("this site can’t be reached", "this site can't be reached", "err_connection", "err_name_not_resolved", "502 bad gateway", "503 service", "504 gateway", "404 not found")) or "404" in page_title and page_diag.get("bodyLen", 0) < 300:
+            return False, "Trang báo lỗi kết nối / HTTP (404/502/503/504)"
+
+        cur_ident = extract_stv_novel_identity(cur_u)
+        if expected_host and cur_ident.get("host") and cur_ident["host"].lower() != expected_host.lower():
+            return False, f"Bị chuyển hướng sang nguồn khác ({cur_ident['host']})"
+        if expected_bookid and cur_ident.get("bookid") and str(cur_ident["bookid"]) != str(expected_bookid):
+            return False, f"Bị chuyển hướng sang truyện khác (ID {cur_ident['bookid']})"
+
+        if not page_diag.get("hasReader") and page_diag.get("hasMenu") and not page_diag.get("isReaderPath"):
+            return False, "Link chuyển hướng về trang Mục Lục (không vào được trang đọc chương)"
+
+        return True, "Đã vào được trang chương"
+
+    def _refill_try_load_chapter(self, driver, target_url, target_chap, is_direct_link=True, expected_host="", expected_bookid=""):
+        """
+        Truy cập link chương, kiểm tra xem có vào được không, có load được nội dung không,
+        và bóc tách nội dung trả về (ok: bool, title_text: str, content: str, reason: str, is_permanent: bool).
+        """
+        if target_url:
+            try:
+                driver.get(target_url)
+                self.wait_for_page(2.0)
+            except Exception as e_nav:
+                return False, "", "", f"Không vào được link ({str(e_nav).splitlines()[0]})", False
+
+        entered, enter_reason = self._refill_check_page_entered(driver, expected_host=expected_host, expected_bookid=expected_bookid)
+        if not entered:
+            return False, "", "", enter_reason, False
+
+        self.try_solve_stv_captcha(driver)
+        self._refill_try_click_load(driver)
+
+        check_chap = None if is_direct_link else target_chap
+        is_ready = False
+        last_status = {}
+
+        for _ in range(7):
+            if getattr(self, 'is_stopped', False):
+                return False, "", "", "Đã dừng bởi người dùng", False
+            self._refill_try_click_load(driver)
+            cur_st = self.get_stv_chapter_status(driver, current_chap=check_chap)
+            last_status = cur_st
+            if cur_st.get('ready'):
+                is_ready = True
+                break
+            st_code = cur_st.get('status')
+            if st_code == 'paywall' or cur_st.get('is_permanent'):
+                return False, "", "", cur_st.get('reason') or "Chương bị khóa / yêu cầu VIP", True
+            if st_code == 'stv_load_failed':
+                r_low = (cur_st.get('reason') or '').lower()
+                if any(kw in r_low for kw in ('nhạy cảm', 'bị khóa', 'đã bị xóa', 'không tồn tại', 'chưa ra')):
+                    return False, "", "", cur_st.get('reason') or "Nội dung bị khóa từ nguồn", True
+                break
+            if st_code == 'error_4002':
+                break
+            if st_code == 'captcha':
+                self.try_solve_stv_captcha(driver)
+            time.sleep(1.2)
+
+        # Nếu gặp 4002 / loading / tải thất bại tạm thời -> thử Rescan + F5 tối đa 2 lần
+        if not is_ready and not getattr(self, 'is_stopped', False):
+            for retry_idx in range(1, 3):
+                st_code = last_status.get('status')
+                self.log(f"   🔄 Thử nạp lại & Rescan lần {retry_idx}/2 ({last_status.get('reason', 'Chưa sẵn sàng')})...")
+                try:
+                    if st_code in ('error_4002', 'stv_load_failed', 'loading'):
+                        self.trigger_stv_rescan(driver)
+                        time.sleep(2.5 if st_code == 'stv_load_failed' else 4.0)
+                    driver.refresh()
+                    self.wait_for_page(2.5)
+                    self.try_solve_stv_captcha(driver)
+                    self._refill_try_click_load(driver)
+                    for _ in range(4):
+                        cur_st = self.get_stv_chapter_status(driver, current_chap=check_chap)
+                        last_status = cur_st
+                        if cur_st.get('ready'):
+                            is_ready = True
+                            break
+                        if cur_st.get('status') == 'paywall' or cur_st.get('is_permanent'):
+                            return False, "", "", cur_st.get('reason') or "Chương bị khóa / yêu cầu VIP", True
+                        time.sleep(1.0)
+                    if is_ready:
+                        break
+                except Exception:
+                    pass
+
+        if not is_ready:
+            return False, "", "", last_status.get('reason') or "Không load được nội dung chương", False
+
+        try:
+            title_text, content = self.extract_chapter_content_from_page(driver, expected_chap_num=target_chap)
+        except Exception as e_ext:
+            return False, "", "", f"Lỗi bóc tách nội dung: {e_ext}", False
+
+        clean_c = content.strip()
+        len_c = len(clean_c)
+        if len_c < 20 and "[Ảnh minh họa" not in clean_c:
+            return False, title_text, clean_c, f"Nội dung quá ngắn/rỗng ({len_c} ký tự)", False
+
+        low_c = clean_c.lower()
+        if any(err_marker in low_c for err_marker in ("[nội dung chương chưa tải được", "tải chương thất bại", "mã lỗi 4002", "nhấp vào để tải chương")) and len_c < 250:
+            return False, title_text, clean_c, "Trang vẫn chỉ hiển thị thông báo lỗi tải chương", False
+
+        return True, title_text, clean_c, "OK", False
+
     def _run_refill_missing_chapters_thread(self, missing_items, directory, url, out_format):
         try:
             self.log("\n" + "="*80)
@@ -11872,28 +10877,60 @@ class TruyenScraperApp(QMainWindow):
             driver = self.get_or_create_driver(is_initial=True)
             if not driver:
                 self.log("❌ Không thể kết nối hoặc khởi tạo trình duyệt Chrome!")
-                self.safe_emit_run_on_main(lambda: self.set_scraping_ui_state(False))
                 return
 
-            host, bookid, subid = parse_stv_url(url)
+            # Làm sạch trạng thái đối soát cũ để cào bù không bị chặn bởi visited_cids / stale DOM
+            self.visited_cids = set()
+            self.visited_urls = set()
+            self.stv_last_read_info = None
+            self.chapter_organizer = None
 
-            # Lấy mục lục chuẩn nếu chưa có
+            ident = extract_stv_novel_identity(url)
+            host = ident.get('host', '')
+            bookid = ident.get('bookid', '')
+            subid = ident.get('subid', '1')
+            menu_url = ident.get('menu_url') or normalize_stv_url(url)
+            self.target_source_identity = ident
+            self.stv_menu_url = menu_url
+
+            # Kiểm tra xem mục lục hiện tại có khớp bộ truyện đang cào bù không
             canon_list = getattr(self, 'stv_canonical_chapters', None)
-            if not canon_list:
+            if canon_list and host and bookid:
+                canon_list = self.validate_and_filter_canonical_chapters(canon_list, host, bookid)
+                self.stv_canonical_chapters = canon_list if canon_list else None
+            else:
+                canon_list = None
+
+            def _ensure_canon_list():
+                nonlocal canon_list
+                if canon_list:
+                    return canon_list
                 self.log("⏳ Đang nạp danh sách mục lục chuẩn từ SangTacViet...")
                 if host and bookid:
                     canon_list = self.get_stv_canonical_chapters(driver, host, bookid, subid)
+                    if canon_list:
+                        canon_list = self.validate_and_filter_canonical_chapters(canon_list, host, bookid)
                     self.stv_canonical_chapters = canon_list
-                if not canon_list:
-                    driver.get(url)
-                    self.wait_for_page(3.0)
-                    canon_list = self.get_stv_canonical_chapters(driver, host, bookid, subid)
-                    self.stv_canonical_chapters = canon_list
+                if not canon_list and menu_url:
+                    try:
+                        driver.get(menu_url)
+                        self.wait_for_page(3.0)
+                        canon_list = self.get_stv_canonical_chapters(driver, host, bookid, subid)
+                        if canon_list:
+                            canon_list = self.validate_and_filter_canonical_chapters(canon_list, host, bookid)
+                        self.stv_canonical_chapters = canon_list
+                    except Exception:
+                        pass
+                if canon_list:
+                    self.log(f"📚 Mục lục chuẩn STV có {len(canon_list)} chương.")
+                else:
+                    self.log("⚠️ Không lấy được mục lục qua API STV, sẽ điều hướng từ Menu DOM của web.")
+                return canon_list
 
-            if canon_list:
-                self.log(f"📚 Mục lục chuẩn STV có {len(canon_list)} chương.")
-            else:
-                self.log("⚠️ Không lấy được mục lục qua API STV, sẽ điều hướng từ Menu DOM của web.")
+            # Chỉ nạp mục lục ngay từ đầu nếu có ít nhất 1 chương chưa có link chỉ định sẵn
+            has_unlinked_item = any(not (it.get('url') or '').strip() for it in missing_items)
+            if has_unlinked_item and not canon_list:
+                _ensure_canon_list()
 
             total_missing = len(missing_items)
             success_count = 0
@@ -11907,96 +10944,98 @@ class TruyenScraperApp(QMainWindow):
                 target_chap = item.get('chap_num')
                 orig_title = item.get('title', f"Chương {target_chap}")
                 file_name = item.get('file', '')
+                direct_url = (item.get('url') or '').strip()
+                if direct_url and not direct_url.startswith(('http://', 'https://')):
+                    direct_url = urllib.parse.urljoin(menu_url or "https://sangtacviet.pro", direct_url)
+
                 self.log(f"\n👉 [{idx}/{total_missing}] Đang cào bù: Chương {target_chap} ({orig_title}) -> {file_name}")
 
-                # 1. Tìm chapter link từ TOC
-                canon_item = None
-                if canon_list:
-                    canon_item = self.find_canonical_chapter(target_chap)
-                    if not canon_item:
-                        for c_it in canon_list:
-                            if c_it.get('chap_num') == target_chap:
-                                canon_item = c_it
-                                break
-                    if not canon_item:
-                        has_ch0 = (canon_list[0].get('chap_num') == 0) if canon_list else False
-                        c_idx = target_chap if has_ch0 else (target_chap - 1)
-                        if 0 <= c_idx < len(canon_list):
-                            canon_item = canon_list[c_idx]
+                ok = False
+                title_text = ""
+                content = ""
+                fail_reason = ""
+                is_perm = False
+                used_url = direct_url
 
-                target_url = None
-                if canon_item and canon_item.get('url'):
-                    target_url = canon_item['url']
-                    if not target_url.startswith('http'):
-                        import urllib.parse
-                        target_url = urllib.parse.urljoin("https://sangtacviet.pro", target_url)
+                # --- BƯỚC 1: ƯU TIÊN TRUY CẬP LINK CHỈ ĐỊNH SẴN NẾU CÓ ---
+                if direct_url:
+                    self.log(f"   🔗 [Link chỉ định sẵn] Truy cập: {direct_url}")
+                    ok, title_text, content, fail_reason, is_perm = self._refill_try_load_chapter(
+                        driver, direct_url, target_chap,
+                        is_direct_link=True, expected_host=host, expected_bookid=bookid
+                    )
+                    if not ok:
+                        self.log(f"   ⚠️ Link chỉ định chưa lấy được nội dung ({fail_reason}).")
 
-                if target_url:
-                    self.log(f"   🔗 Điều hướng URL chuẩn: {target_url}")
-                    try:
-                        driver.get(target_url)
-                        self.wait_for_page(2.0)
-                    except Exception as e_nav:
-                        self.log(f"   ⚠️ Lỗi điều hướng: {e_nav}")
-                else:
-                    self.log(f"   🔄 Thử mở Chương {target_chap} từ Menu Mục Lục...")
-                    nav_ok, cur_u = self.navigate_stv_chapter_from_menu(driver, target_chap, canon_target=canon_item)
-                    if not nav_ok:
-                        self.log(f"   ❌ Không tìm thấy Chương {target_chap} trên trang web. Bỏ qua chương này!")
-                        continue
+                # --- BƯỚC 2: DỰ PHÒNG QUA MỤC LỤC CHUẨN / MENU NẾU CHƯA CÓ LINK HOẶC LINK CŨ LỖI TẠM THỜI ---
+                if not ok and not is_perm and not getattr(self, 'is_stopped', False):
+                    _ensure_canon_list()
+                    canon_item = None
+                    if canon_list:
+                        canon_item = self.find_canonical_chapter(target_chap)
+                        if not canon_item:
+                            for c_it in canon_list:
+                                if c_it.get('chap_num') == target_chap:
+                                    canon_item = c_it
+                                    break
+                        if not canon_item and target_chap is not None:
+                            has_ch0 = (canon_list[0].get('chap_num') == 0) if canon_list else False
+                            c_idx = target_chap if has_ch0 else (target_chap - 1)
+                            if 0 <= c_idx < len(canon_list):
+                                canon_item = canon_list[c_idx]
 
-                self.try_solve_stv_captcha(driver)
+                    toc_url = None
+                    if canon_item and canon_item.get('url'):
+                        toc_url = canon_item['url']
+                        if not toc_url.startswith('http'):
+                            toc_url = urllib.parse.urljoin(menu_url or "https://sangtacviet.pro", toc_url)
 
-                # Chờ nội dung sẵn sàng
-                is_ready = False
-                for wait_att in range(6):
-                    if self.is_stv_chapter_ready(driver, current_chap=target_chap):
-                        is_ready = True
-                        break
-                    time.sleep(1.2)
-                    self.try_solve_stv_captcha(driver)
+                    if toc_url and toc_url.rstrip('/') != direct_url.rstrip('/'):
+                        used_url = toc_url
+                        self.log(f"   🔗 Điều hướng URL từ mục lục: {toc_url}")
+                        ok, title_text, content, fail_reason, is_perm = self._refill_try_load_chapter(
+                            driver, toc_url, target_chap,
+                            is_direct_link=False, expected_host=host, expected_bookid=bookid
+                        )
+                    elif not direct_url:
+                        self.log(f"   🔄 Thử mở Chương {target_chap} từ Menu Mục Lục...")
+                        if menu_url:
+                            try:
+                                driver.get(menu_url)
+                                self.wait_for_page(2.5)
+                            except Exception:
+                                pass
+                        nav_ok, cur_u = self.navigate_stv_chapter_from_menu(driver, target_chap, canon_target=canon_item)
+                        if nav_ok:
+                            used_url = cur_u or used_url
+                            ok, title_text, content, fail_reason, is_perm = self._refill_try_load_chapter(
+                                driver, None, target_chap,
+                                is_direct_link=False, expected_host=host, expected_bookid=bookid
+                            )
+                        else:
+                            fail_reason = f"Không tìm thấy Chương {target_chap} trong Menu Mục Lục"
 
-                if not is_ready:
-                    cur_st = self.get_stv_chapter_status(driver, current_chap=target_chap)
-                    self.log(f"   🔄 Thử F5 kiểm tra lại ({cur_st.get('reason', 'Chưa sẵn sàng')})...")
-                    try:
-                        driver.refresh()
-                        self.wait_for_page(2.5)
-                        self.try_solve_stv_captcha(driver)
-                        if self.is_stv_chapter_ready(driver, current_chap=target_chap):
-                            is_ready = True
-                    except Exception:
-                        pass
-
-                if not is_ready:
-                    self.log(f"   ❌ Chương {target_chap} chưa hiển thị nội dung trên web. Bỏ qua!")
+                if not ok:
+                    self.log(f"   ❌ Bỏ qua Chương {target_chap}: {fail_reason}")
+                    if used_url and hasattr(self, 'attach_url_to_chapter_marker'):
+                        if self.attach_url_to_chapter_marker(directory, target_chap, used_url, out_format=out_format, file_hint=file_name):
+                            self.log(f"   🔗 Đã gán link chương bị lỗi vào file để tiện cào lại: {used_url}")
                     continue
 
-                # Trích xuất nội dung
-                try:
-                    title_text, content = self.extract_chapter_content_from_page(driver, expected_chap_num=target_chap)
-                except Exception as e_ext:
-                    self.log(f"   ❌ Lỗi bóc tách nội dung: {e_ext}")
-                    continue
-
-                len_c = len(content.strip())
-                if len_c < 20 and not ("[Ảnh minh họa" in content):
-                    self.log(f"   ⚠️ Nội dung cào về quá ít ({len_c} ký tự). Có thể nguồn bị thiếu chữ. Bỏ qua!")
-                    continue
-
-                # Thay thế / Chèn vào file
+                # --- BƯỚC 3: ĐỔ NỘI DUNG LẤY ĐƯỢC TRẢ VÀO CHỖ BỊ KHUYẾT ---
                 saved_file = self.update_or_replace_chapter_in_file(
                     directory=directory,
                     chap_num=target_chap,
-                    title_text=title_text,
+                    title_text=title_text or orig_title,
                     content=content,
                     out_format=out_format,
-                    add_title=self.add_title_var.get() if hasattr(self, 'add_title_var') else True
+                    add_title=self.add_title_var.get() if hasattr(self, 'add_title_var') else True,
+                    file_hint=file_name
                 )
 
                 if saved_file:
                     success_count += 1
-                    self.log(f"   ✅ [CÀO BÙ THÀNH CÔNG]: Đã thay thế Chương {target_chap}: '{title_text}' vào {saved_file} ({len_c} ký tự)!")
+                    self.log(f"   ✅ [CÀO BÙ THÀNH CÔNG]: Đã điền Chương {target_chap}: '{title_text}' vào {saved_file} ({len(content)} ký tự)!")
                     try:
                         self.update_live_preview(f"[Cào bù] {title_text}", content)
                     except Exception:
@@ -12004,18 +11043,31 @@ class TruyenScraperApp(QMainWindow):
                 else:
                     self.log(f"   ❌ Lỗi ghi file khi lưu Chương {target_chap}!")
 
-                time.sleep(1.0)
+                time.sleep(0.8)
 
             self.log("\n" + "="*80)
             self.log(f"🎉 TỔNG KẾT: Đã cào bù thành công {success_count}/{total_missing} chương thiếu!")
             self.log("="*80 + "\n")
 
-            if success_count > 0 and target_chap is not None:
-                self.save_crawl_history(directory, target_chap, None, "", "")
+            # Cập nhật thời gian trong lich_su_cao.json mà KHÔNG ghi đè lùi last_global_chap
+            if success_count > 0:
+                try:
+                    hist_file = os.path.join(directory, "lich_su_cao.json")
+                    if os.path.exists(hist_file):
+                        with open(hist_file, 'r', encoding='utf-8') as hf:
+                            h_data = json.load(hf)
+                        h_data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                        with open(hist_file, 'w', encoding='utf-8') as hf:
+                            json.dump(h_data, hf, ensure_ascii=False, indent=2)
+                except Exception:
+                    pass
 
         except Exception as e_refill:
             self.log(f"❌ Lỗi trong quá trình cào bù: {e_refill}")
         finally:
+            self.is_refilling = False
+            self.is_stopped = True
+            self.is_paused = False
             self.safe_emit_run_on_main(lambda: self.set_scraping_ui_state(False))
             self.safe_emit_run_on_main(lambda: self.run_btn.setEnabled(True))
             self.safe_emit_run_on_main(lambda: self.pause_btn.setEnabled(False))
@@ -12024,17 +11076,2726 @@ class TruyenScraperApp(QMainWindow):
                 self.safe_emit_run_on_main(lambda: self.btn_refill_missing.setEnabled(True))
 
 
+
+
+# =====================================================================
+# MODULE: giaodien/hopthoai.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Mixin các hộp thoại tương tác người dùng và nhận diện lịch sử truyện cũ trên SangTacViet.
+"""
+
+import os
+import re
+import json
+import time
+import threading
+
+from PyQt6.QtWidgets import (
+    QWidget,
+    QDialog,
+    QVBoxLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QLineEdit,
+    QTextEdit,
+    QGroupBox,
+    QMessageBox,
+    QFileDialog,
+    QTableWidget,
+    QTableWidgetItem,
+    QCheckBox,
+    QHeaderView,
+)
+from PyQt6.QtCore import Qt
+
+
+
+class DialogsMixin:
+    """Mixin cung cấp các hộp thoại xác nhận truyện cũ, duyệt lịch sử cào, chọn thư mục và nhập thủ công."""
+
+    def prompt_confirm_old_novel_chapter(self, max_scraped, latest_title, meta, directory=None):
+        """
+        Hỏi người dùng xác nhận link truyện và số chương khi phát hiện thư mục truyện cũ chưa có lich_su_cao.json.
+        Hiển thị hộp thoại cho phép đối soát/sửa lại link truyện và số chương cào tiếp.
+        """
+        auto_start = max_scraped + 1
+        part_info = f" (Phần {meta.get('latest_part')})" if meta.get('has_parts') and meta.get('latest_part') else ""
+        folder_name = os.path.basename(directory) if directory else (self.novel_name_var.get() if hasattr(self, 'novel_name_var') else "Truyện cũ")
+        
+        # Lấy link hiện có trên giao diện
+        current_url = self.url_entry.text().strip() if hasattr(self, 'url_entry') else ""
+        
+        dlg = QDialog(self)
+        dlg.setWindowTitle("🔍 Nhận định & Xác nhận Link Truyện Cũ")
+        dlg.resize(640, 360)
+        center_popup_on_tool(dlg, self)
+        
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(10)
+        
+        lbl_header = QLabel(
+            "<b>⚠️ PHÁT HIỆN THƯ MỤC TRUYỆN CŨ (CHƯA CÓ FILE DỮ LIỆU JSON)</b><br>"
+            "<span style='color: #bbb;'>Hệ thống đã quét các file .txt cũ. Để tránh cào nhầm vào truyện khác, "
+            "vui lòng kiểm tra kỹ Link truyện và Số chương cào tiếp:</span>"
+        )
+        lbl_header.setWordWrap(True)
+        layout.addWidget(lbl_header)
+        
+        grp_info = QGroupBox("Kết quả nhận diện từ file .txt cũ:")
+        grp_layout = QVBoxLayout(grp_info)
+        
+        lbl_folder = QLabel(f"📁 <b>Thư mục:</b> {folder_name}")
+        lbl_chap = QLabel(f"📖 <b>Đã cào đến:</b> Chương {max_scraped}{part_info} — <i>{latest_title or 'Chưa rõ tiêu đề'}</i>")
+        lbl_next = QLabel(f"🚀 <b>Dự kiến cào tiếp từ:</b> <span style='color: #4CAF50; font-weight: bold;'>Chương {auto_start}</span>")
+        
+        grp_layout.addWidget(lbl_folder)
+        grp_layout.addWidget(lbl_chap)
+        grp_layout.addWidget(lbl_next)
+        layout.addWidget(grp_info)
+        
+        lbl_url_title = QLabel("🔗 <b>Link truyện SangTacViet (URL) cào tiếp:</b>")
+        layout.addWidget(lbl_url_title)
+        
+        txt_url = QLineEdit(dlg)
+        txt_url.setPlaceholderText("Dán link truyện SangTacViet tại đây (ví dụ: https://sangtacviet.pro/truyen/...)")
+        txt_url.setText(current_url)
+        txt_url.setStyleSheet("padding: 6px; font-size: 12px; border: 1px solid #555; border-radius: 4px;")
+        layout.addWidget(txt_url)
+        
+        lbl_url_note = QLabel(
+            "<span style='color: #FF9800; font-size: 11px;'>* Chú ý: Nếu ô trên đang là link của truyện khác hoặc đang trống, hãy dán lại link truyện đúng vào đây.</span>"
+        )
+        lbl_url_note.setWordWrap(True)
+        layout.addWidget(lbl_url_note)
+        
+        btn_layout = QHBoxLayout()
+        btn_cancel = QPushButton("✏️ Không đúng (Để tôi tự nhập lại)")
+        btn_confirm = QPushButton(f"✅ Đúng Link && Bắt đầu từ Chương {auto_start}")
+        btn_confirm.setObjectName("accent")
+        btn_confirm.setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; padding: 8px 16px; border-radius: 4px;")
+        
+        btn_layout.addWidget(btn_cancel)
+        btn_layout.addWidget(btn_confirm)
+        layout.addLayout(btn_layout)
+        
+        confirmed = [False]
+        final_url = [""]
+        
+        def on_confirm():
+            u = txt_url.text().strip()
+            if not u:
+                QMessageBox.warning(dlg, "Thiếu Link truyện", "Vui lòng dán Link truyện SangTacViet vào ô trên trước khi xác nhận!")
+                txt_url.setFocus()
+                return
+            confirmed[0] = True
+            final_url[0] = u
+            dlg.accept()
+            
+        def on_cancel():
+            confirmed[0] = False
+            dlg.reject()
+            
+        btn_confirm.clicked.connect(on_confirm)
+        btn_cancel.clicked.connect(on_cancel)
+        
+        dlg.exec()
+        
+        if confirmed[0]:
+            confirmed_link = final_url[0]
+            if hasattr(self, 'url_entry'):
+                self.url_entry.setText(confirmed_link)
+            if hasattr(self, 'start_chap_entry'):
+                self.start_chap_entry.setText(str(auto_start))
+                self.start_chap_entry.setStyleSheet("")
+                
+            hint_text = f"✅ Đã xác nhận: Link chuẩn & Cào tiếp từ Chương {auto_start} (Đã cào {max_scraped} chương cũ)."
+            if hasattr(self, 'lbl_detect_hint'):
+                self.lbl_detect_hint.setText(hint_text)
+                self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;")
+                self.lbl_detect_hint.show()
+            self.log(f"[*] {hint_text}")
+            self.log(f"[*] Link truyện đã xác nhận: {confirmed_link}")
+            
+            # Tự động tạo và lưu lich_su_cao.json để biến truyện cũ thành dạng mới
+            if directory and os.path.exists(directory):
+                self.save_crawl_history(
+                    directory=directory,
+                    current_chap=max_scraped,
+                    chap_info={'part': meta.get('latest_part', 1), 'chap_in_part': max_scraped, 'type': 'main'},
+                    title_text=latest_title,
+                    filename=meta.get('latest_file', '')
+                )
+                self.log("💾 Đã khởi tạo 'lich_su_cao.json' chuẩn hóa cho thư mục này (lần sau sẽ tự động nhận diện 100%)!")
+            return True
+        else:
+            hint_text = "⚠️ Vui lòng kiểm tra lại Link truyện và nhập số chương bạn muốn bắt đầu cào vào ô 'Từ chương số'!"
+            if hasattr(self, 'lbl_detect_hint'):
+                self.lbl_detect_hint.setText(hint_text)
+                self.lbl_detect_hint.setStyleSheet("color: #FF9800; font-size: 11px; font-weight: bold; padding: 2px;")
+                self.lbl_detect_hint.show()
+            if hasattr(self, 'start_chap_entry'):
+                self.start_chap_entry.setStyleSheet("border: 2px solid #FF9800; font-weight: bold; background-color: #332b1a;")
+                self.start_chap_entry.setFocus()
+                self.start_chap_entry.selectAll()
+            self.log(f"⚠️ {hint_text}")
+            return False
+
+
+    def get_novel_history(self, directory, out_format=None):
+        if not directory:
+            return 0, "", "", {}
+        directory = os.path.normpath(str(directory).strip())
+        if not os.path.exists(directory):
+            return 0, "", "", {}
+
+        hist_file = os.path.join(directory, "lich_su_cao.json")
+        hist_data = None
+        if os.path.exists(hist_file):
+            try:
+                with open(hist_file, 'r', encoding='utf-8') as f:
+                    hist_data = json.load(f)
+            except Exception:
+                pass
+
+        # 1. Kiểm tra Truyen_Gop.txt (Format Mới)
+        merged_file = os.path.join(directory, "Truyen_Gop.txt")
+        if os.path.exists(merged_file):
+            try:
+                with open(merged_file, 'r', encoding='utf-8', errors='ignore') as mf:
+                    m_content = mf.read()
+                    matches = list(re.finditer(r'(?:#ch:\s*)?(?:Chương|Chapter)\s*(\d+)', m_content, re.IGNORECASE))
+                    if matches:
+                        last_match = max(matches, key=lambda m: int(m.group(1)))
+                        max_scraped = int(last_match.group(1))
+                        start_pos = last_match.start()
+                        text_after = m_content[start_pos + len(last_match.group(0)):]
+                        next_match = re.search(r'(?:#ch:\s*)?(?:Chương|Chapter)\s*\d+', text_after, re.IGNORECASE)
+                        if next_match:
+                            end_pos = start_pos + len(last_match.group(0)) + next_match.start()
+                            latest_content = m_content[start_pos:end_pos]
+                        else:
+                            latest_content = m_content[start_pos:]
+                        return max_scraped, f"Chương {max_scraped}", latest_content.strip()[:1000], {
+                            'format': 'gop', 
+                            'has_parts': False,
+                            'history_json': hist_data,
+                            'is_old_unstructured': (hist_data is None and max_scraped > 0)
+                        }
+            except Exception:
+                pass
+
+        # 2. Quét các file .txt (Format Cũ: chia 10 chương/file)
+        try:
+            all_txt = [f for f in os.listdir(directory) if f.endswith('.txt') and not f.startswith('.') and f != 'Truyen_Gop.txt']
+        except Exception:
+            all_txt = []
+        if not all_txt:
+            if hist_data:
+                return hist_data.get('last_global_chap', 0), hist_data.get('last_title', ''), hist_data.get('last_preview', ''), hist_data
+            return 0, "", "", {}
+
+        has_parts = any(re.match(r'^P\d+\-', f) or re.search(r'-p\d+\.txt$', f, re.IGNORECASE) for f in all_txt)
+        total_chapters = 0
+        max_chap_num = 0
+        latest_file_path = None
+        latest_file_time = 0
+        parts_max = {}
+        special_count = 0
+        max_part_found = 1
+
+        for f in all_txt:
+            fpath = os.path.join(directory, f)
+            mtime = os.path.getmtime(fpath)
+            
+            try:
+                with open(fpath, 'r', encoding='utf-8', errors='ignore') as fl:
+                    content = fl.read()
+                raw_chunks = [c.strip() for c in content.split('-' * 50) if c.strip()]
+                notice_tags = [
+                    "[ĐÁNH DẤU CHƯƠNG: THÔNG BÁO",
+                    "[CHƯƠNG PHỤ KHÔNG SỐ]",
+                    "[ĐÁNH DẤU CHƯƠNG: CHƯƠNG PHỤ",
+                    "[THÔNG BÁO / CHƯƠNG PHỤ KHÔNG SỐ]"
+                ]
+                main_chunks = [c for c in raw_chunks if not any(tag in c for tag in notice_tags)]
+                sub_notice_count = len(raw_chunks) - len(main_chunks)
+                num_chunks = len(main_chunks) if main_chunks else (0 if sub_notice_count > 0 else (1 if content.strip() else 0))
+            except Exception:
+                num_chunks = 0
+                sub_notice_count = 0
+
+            bname = f.lower()
+
+            m_p_legacy = re.match(r'^P(\d+)\-', f)
+            m_p_new = re.search(r'-p(\d+)\.txt$', f, re.IGNORECASE)
+            p_num = int(m_p_legacy.group(1)) if m_p_legacy else (int(m_p_new.group(1)) if m_p_new else 1)
+            if p_num > max_part_found:
+                max_part_found = p_num
+
+            if 'phu' in bname or 'ch0-ch0' in bname:
+                special_count += num_chunks + sub_notice_count
+            else:
+                total_chapters += num_chunks
+                m_ch = re.search(r'ch\d+-ch(\d+)(?:-p\d+)?\.txt$', f, re.IGNORECASE)
+                if m_ch:
+                    ch_num = int(m_ch.group(1))
+                    parts_max[p_num] = max(parts_max.get(p_num, 0), ch_num)
+                    if not has_parts:
+                        max_chap_num = max(max_chap_num, ch_num)
+
+            if mtime > latest_file_time:
+                latest_file_time = mtime
+                latest_file_path = fpath
+
+        if not has_parts:
+            final_total = max_chap_num if max_chap_num > 0 else total_chapters
+        else:
+            part_sum = sum(parts_max.values())
+            final_total = max(part_sum, total_chapters)
+
+        # Tự động sửa lỗi nếu lich_su_cao.json bị độn số do đếm nhầm chunk thông báo
+        if hist_data:
+            lf = hist_data.get('last_file', '')
+            if lf:
+                m_lf = re.search(r'ch\d+-ch(\d+)(?:-p\d+)?\.txt$', lf, re.IGNORECASE)
+                if m_lf and not has_parts:
+                    lf_max = int(m_lf.group(1))
+                    if hist_data.get('last_global_chap', 0) > lf_max:
+                        hist_data['last_global_chap'] = lf_max
+
+        if hist_data and hist_data.get('last_global_chap', 0) >= final_total:
+            final_total = hist_data['last_global_chap']
+            if hist_data.get('last_file') and os.path.exists(os.path.join(directory, hist_data['last_file'])):
+                latest_file_path = os.path.join(directory, hist_data['last_file'])
+
+        latest_title = ""
+        latest_content = ""
+        if latest_file_path and os.path.exists(latest_file_path):
+            try:
+                with open(latest_file_path, 'r', encoding='utf-8', errors='ignore') as fl:
+                    content = fl.read()
+                chunks = [c.strip() for c in content.split('-' * 50) if c.strip()]
+                if chunks:
+                    latest_chunk = chunks[-1]
+                    m_title = re.search(r'^Tiêu đề:\s*(.+)$', latest_chunk, re.MULTILINE)
+                    if m_title:
+                        latest_title = m_title.group(1).strip()
+                    else:
+                        cand_lines = [l.strip() for l in latest_chunk.splitlines() if l.strip() and not l.strip().startswith(('=', '-', '['))]
+                        latest_title = cand_lines[0] if cand_lines else f"Chương {final_total}"
+                    latest_content = latest_chunk
+            except Exception:
+                pass
+
+        if not latest_title and hist_data:
+            latest_title = hist_data.get('last_title', f"Chương {final_total}")
+        if not latest_content and hist_data:
+            latest_content = hist_data.get('last_preview', '')
+
+        is_old_unstructured = (hist_data is None and final_total > 0)
+
+        # Chỉ tự động cập nhật nếu ĐÃ CÓ sẵn file lịch sử json và có thay đổi
+        if hist_data and final_total > 0 and hist_data.get("last_global_chap") != final_total:
+            try:
+                hist_data["last_global_chap"] = final_total
+                hist_data["last_title"] = latest_title
+                hist_data["last_file"] = os.path.basename(latest_file_path) if latest_file_path else ""
+                hist_data["total_scraped"] = final_total
+                hist_data["has_parts"] = has_parts
+                hist_data["latest_part"] = max_part_found if has_parts else 1
+                hist_data["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                with open(hist_file, 'w', encoding='utf-8') as f:
+                    json.dump(hist_data, f, ensure_ascii=False, indent=2)
+            except Exception:
+                pass
+
+        has_ch0_crawled = any('ch0-ch0' in f.lower() for f in all_txt)
+        meta = {
+            'has_parts': has_parts,
+            'latest_part': max_part_found if has_parts else 1,
+            'latest_file': os.path.basename(latest_file_path) if latest_file_path else '',
+            'history_json': hist_data,
+            'is_old_unstructured': is_old_unstructured,
+            'has_ch0_crawled': has_ch0_crawled
+        }
+        return final_total, latest_title, latest_content, meta
+
+    def choose_old_novel(self):
+        root = self.root_dir.get() if os.path.exists(self.root_dir.get()) else ""
+        folder_selected = QFileDialog.getExistingDirectory(self, "Chọn thư mục truyện đã cào để tiếp tục", root)
+        if folder_selected:
+            folder_name = os.path.basename(folder_selected)
+            parent_dir = os.path.dirname(folder_selected)
+            
+            match = re.match(r'^(Hoàn Thành|Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', folder_name)
+            if match:
+                status = match.group(1)
+                name = match.group(2)
+                self.novel_status_var.set(status)
+                self.combo_status.setCurrentText(status)
+                self.novel_name_var.set(name)
+                self.novel_name_entry.setText(name)
+                self.save_dir.set(folder_selected)
+                if parent_dir != self.root_dir.get():
+                    self.root_dir.set(parent_dir)
+                    self.save_settings()
+            else:
+                self.log(f"[*] Tên thư mục không chứa trạng thái, sẽ tự điền tên: {folder_name}")
+                self.novel_name_var.set(folder_name)
+                self.novel_name_entry.setText(folder_name)
+                self.save_dir.set(folder_selected)
+                if parent_dir != self.root_dir.get():
+                    self.root_dir.set(parent_dir)
+                    self.save_settings()
+                    
+            # Quét tìm chương lớn nhất đã cào (hỗ trợ cả cách chia cũ tuần tự và cách chia mới theo phần)
+            out_format = self.format_var.get()
+            max_existing_chap, latest_chap_title, latest_chap_content, meta = self.get_novel_history(folder_selected, out_format)
+            
+            # Khôi phục URL và trạng thái chuẩn từ lịch sử JSON
+            if meta.get("history_json") and isinstance(meta["history_json"], dict):
+                saved_url = meta["history_json"].get("novel_url", "")
+                if saved_url:
+                    if hasattr(self, 'set_url_entry_silently'):
+                        self.set_url_entry_silently(saved_url)
+                    else:
+                        self.url_entry.blockSignals(True)
+                        self.url_entry.setText(saved_url)
+                        self.url_entry.blockSignals(False)
+                    self.log(f"[*] Đã tự động nạp link truyện chuẩn từ lịch sử JSON: {saved_url}")
+                saved_status = meta["history_json"].get("status", "")
+                if saved_status:
+                    self.novel_status_var.set(saved_status)
+                    self.combo_status.setCurrentText(saved_status)
+                self.last_chapter_url_from_history = meta["history_json"].get("last_chapter_url", "")
+                self.last_cid_from_history = meta["history_json"].get("last_cid", "")
+
+            # Khôi phục URL từ thong_tin_truyen.json nếu chưa có
+            if not self.url_entry.text().strip():
+                thong_tin_file = os.path.join(folder_selected, "thong_tin_truyen.json")
+                if os.path.exists(thong_tin_file):
+                    try:
+                        with open(thong_tin_file, 'r', encoding='utf-8') as f_tt:
+                            tt_data = json.load(f_tt)
+                            tt_url = tt_data.get("link_nguon", "")
+                            if tt_url:
+                                if hasattr(self, 'set_url_entry_silently'):
+                                    self.set_url_entry_silently(tt_url)
+                                else:
+                                    self.url_entry.blockSignals(True)
+                                    self.url_entry.setText(tt_url)
+                                    self.url_entry.blockSignals(False)
+                                self.log(f"[*] Đã tự động nạp link truyện từ thong_tin_truyen.json: {tt_url}")
+                    except Exception:
+                        pass
+
+            # Tự động quét và phát hiện các chương bị thiếu / đánh dấu lỗi
+            missing_chaps = self.scan_novel_missing_and_marked_chapters(folder_selected, out_format)
+            if missing_chaps:
+                self.log(f"\n⚠️ [Phát hiện chương thiếu/lỗi]: Tìm thấy {len(missing_chaps)} chương bị đánh dấu lỗi hoặc thiếu trong thư mục!")
+                action_choice, selected_chaps = self.show_missing_chapters_dialog(missing_chaps, folder_selected)
+                if action_choice == "refill":
+                    if selected_chaps:
+                        self.start_refill_missing_chapters(selected_chaps, folder_selected)
+                        return
+                elif action_choice == "cancel":
+                    self.log("[*] Người dùng đã hủy thao tác sau khi kiểm tra chương thiếu.")
+                    return
+
+            if max_existing_chap > 0 or latest_chap_content or meta.get('has_ch0_crawled'):
+                next_chap = max_existing_chap + 1
+                part_info = f" (Phần {meta.get('latest_part')})" if meta.get('has_parts') and meta.get('latest_part') else ""
+                done_desc = f"chương {max_existing_chap}" if max_existing_chap > 0 else "Chương 0"
+                self.log(f"[*] Phát hiện đã cào đến {done_desc}{part_info}: {latest_chap_title}.")
+                if latest_chap_content:
+                    self.update_live_preview(f"[Đã cào] {latest_chap_title}", latest_chap_content.strip())
+                self.lbl_info.setText(f"Đã Cào: {max_existing_chap if max_existing_chap > 0 else (1 if meta.get('has_ch0_crawled') else 0)} | Online: ?")
+
+                if meta.get("is_old_unstructured"):
+                    self.is_resume_mode = True
+                    self.is_crawling_next = True
+                    self.prompt_confirm_old_novel_chapter(max_existing_chap, latest_chap_title, meta, directory=folder_selected)
+                else:
+                    self.is_resume_mode = True
+                    self.is_crawling_next = True
+                    self.start_chap_entry.setText(str(next_chap))
+                    self.start_chap_entry.setStyleSheet("")
+                    self.lbl_detect_hint.setText(f"📌 Nhận diện từ lịch sử: Đã cào đến {done_desc}. Tiếp tục cào từ Chương {next_chap}.")
+                    self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;")
+                    self.lbl_detect_hint.show()
+            else:
+                self.is_resume_mode = False
+                self.is_crawling_next = False
+                self.log(f"[*] Chưa quét được dữ liệu chương cũ trong thư mục này.")
+                self.lbl_detect_hint.hide()
+
+
+    def show_manual_input_dialog(self, current_chap):
+        result = {"action": "retry", "content": ""}
+        dialog_event = threading.Event()
+        
+        def create_dialog():
+            dlg = QDialog(self)
+            dlg.setWindowTitle("CẢNH BÁO: Bắt nhập mã / Lỗi lấy chữ!")
+            dlg.resize(750, 500)
+            dlg.setModal(False)
+            
+            layout = QVBoxLayout(dlg)
+            layout.addWidget(QLabel(f"Chương {current_chap} bị bắt nhập mã hoặc khuyết chữ!"))
+            layout.addWidget(QLabel("Cách 1: Tự giải mã trên trình duyệt web, rồi bấm 'Đã giải mã, Thử lại'.\\nCách 2: Copy nội dung từ web khác dán vào đây rồi bấm 'Dán & Lưu'."))
+            
+            text_area = QTextEdit()
+            layout.addWidget(text_area)
+            
+            btn_layout = QHBoxLayout()
+            
+            def set_res(action):
+                if action in ["save", "save_and_end"]:
+                    user_text = text_area.toPlainText().strip()
+                    if user_text:
+                        result["action"] = action
+                        result["content"] = user_text
+                        dlg.accept()
+                        dialog_event.set()
+                    else:
+                        QMessageBox.warning(dlg, "Trống", "Vui lòng dán nội dung trước khi lưu!")
+                else:
+                    result["action"] = action
+                    dlg.reject()
+                    dialog_event.set()
+                    
+            btn_save = QPushButton("Dán && Lưu")
+            btn_save.clicked.connect(lambda: set_res("save"))
+            btn_save.setObjectName("accent")
+            btn_layout.addWidget(btn_save)
+            
+            btn_save_end = QPushButton("Dán && End")
+            btn_save_end.clicked.connect(lambda: set_res("save_and_end"))
+            btn_save_end.setObjectName("accent")
+            btn_layout.addWidget(btn_save_end)
+            
+            btn_retry = QPushButton("Đã giải mã, Thử lại")
+            btn_retry.clicked.connect(lambda: set_res("retry"))
+            btn_layout.addWidget(btn_retry)
+            
+            btn_skip = QPushButton("Bỏ qua (Cào tiếp)")
+            btn_skip.clicked.connect(lambda: set_res("skip"))
+            btn_layout.addWidget(btn_skip)
+            
+            btn_stop = QPushButton("Dừng cào (Hết)")
+            btn_stop.clicked.connect(lambda: set_res("stop"))
+            btn_layout.addWidget(btn_stop)
+            
+            layout.addLayout(btn_layout)
+            center_popup_on_tool(dlg, self)
+            dlg.finished.connect(lambda: dialog_event.set())
+            dlg.show()
+            dlg.raise_()
+
+        self.safe_emit_run_on_main(create_dialog)
+        dialog_event.wait()
+        return result
+
+    def show_missing_chapters_dialog(self, missing_items, directory, show_skip_button=True):
+        """
+        Hiển thị hộp thoại danh sách các chương bị thiếu, lỗi tải hoặc đánh dấu rỗng.
+        Cho phép người dùng chọn các chương cần cào bù, xem/sửa link chương chỉ định và quyết định cào bù ngay hay cào tiếp.
+        Trả về: (action, selected_items) trong đó action có thể là 'refill', 'skip', hoặc 'cancel'.
+        """
+        if not missing_items:
+            return "skip", []
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("🩹 Phát Hiện & Cào Bù Chương Thiếu / Đánh Dấu Lỗi")
+        dlg.resize(980, 540)
+        center_popup_on_tool(dlg, self)
+
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(10)
+
+        folder_name = os.path.basename(directory)
+        marked_count = sum(1 for x in missing_items if x.get('type') == 'marked')
+        gap_count = sum(1 for x in missing_items if x.get('type') == 'gap')
+        linked_count = sum(1 for x in missing_items if x.get('url'))
+
+        lbl_header = QLabel(
+            f"<b>📁 Thư mục truyện:</b> <span style='color: #4CAF50;'>{folder_name}</span><br>"
+            f"<b>⚠️ Phát hiện:</b> <span style='color: #FF9800; font-weight: bold;'>{len(missing_items)} chương</span> cần cào bù "
+            f"(Gồm <b>{marked_count}</b> chương đánh dấu lỗi/rỗng, <b>{gap_count}</b> chương ngắt quãng, "
+            f"<b>{linked_count}</b> chương đã có sẵn link chỉ định).<br>"
+            f"<span style='color: #aaa; font-size: 9.5pt;'>💡 Bạn có thể nhấp đúp vào cột <b>Link Chương (Chỉ định)</b> để dán hoặc sửa link chương cần cào bù trực tiếp.</span>"
+        )
+        lbl_header.setWordWrap(True)
+        lbl_header.setStyleSheet("font-size: 10.5pt; padding: 4px;")
+        layout.addWidget(lbl_header)
+
+        table = QTableWidget(dlg)
+        table.setColumnCount(6)
+        table.setHorizontalHeaderLabels(["Chọn", "Số Chương", "Tiêu Đề", "Lý Do / Phân Loại", "File Chứa", "Link Chương (Chỉ định)"])
+        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        table.setColumnWidth(2, 200)
+        table.setAlternatingRowColors(True)
+
+        table.setRowCount(len(missing_items))
+        checkboxes = []
+        readonly_flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+
+        for row, item in enumerate(missing_items):
+            chk = QCheckBox()
+            chk.setChecked(True)
+            checkboxes.append(chk)
+
+            cell_widget = QWidget()
+            cell_layout = QHBoxLayout(cell_widget)
+            cell_layout.addWidget(chk)
+            cell_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            cell_layout.setContentsMargins(0, 0, 0, 0)
+            table.setCellWidget(row, 0, cell_widget)
+
+            c_num = str(item.get('chap_num', ''))
+            item_c = QTableWidgetItem(f"Chương {c_num}")
+            item_c.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            item_c.setFlags(readonly_flags)
+            table.setItem(row, 1, item_c)
+
+            item_t = QTableWidgetItem(item.get('title', ''))
+            item_t.setFlags(readonly_flags)
+            table.setItem(row, 2, item_t)
+
+            reason = item.get('reason', '')
+            t_type = item.get('type', '')
+            type_label = "❌ Đánh dấu lỗi" if t_type == 'marked' else "🔲 Ngắt quãng"
+            item_r = QTableWidgetItem(f"[{type_label}] {reason}")
+            item_r.setFlags(readonly_flags)
+            table.setItem(row, 3, item_r)
+
+            item_f = QTableWidgetItem(item.get('file', ''))
+            item_f.setFlags(readonly_flags)
+            table.setItem(row, 4, item_f)
+
+            item_u = QTableWidgetItem(item.get('url', ''))
+            item_u.setToolTip("Link chương SangTacViet chỉ định để cào bù trực tiếp (có thể nhấp đúp để dán/sửa)")
+            table.setItem(row, 5, item_u)
+
+        layout.addWidget(table)
+
+        btn_sel_layout = QHBoxLayout()
+        btn_sel_all = QPushButton("Chọn Tất Cả")
+        btn_desel_all = QPushButton("Bỏ Chọn Tất Cả")
+        btn_sel_all.clicked.connect(lambda: [c.setChecked(True) for c in checkboxes])
+        btn_desel_all.clicked.connect(lambda: [c.setChecked(False) for c in checkboxes])
+        btn_sel_layout.addWidget(btn_sel_all)
+        btn_sel_layout.addWidget(btn_desel_all)
+        btn_sel_layout.addStretch()
+        layout.addLayout(btn_sel_layout)
+
+        action_res = ["cancel"]
+        btn_action_layout = QHBoxLayout()
+
+        btn_cancel = QPushButton("❌ Hủy Bỏ")
+        btn_cancel.setStyleSheet("padding: 8px 14px;")
+
+        btn_skip = QPushButton("⏩ Bỏ Qua (Tiếp tục cào nối tiếp)")
+        btn_skip.setStyleSheet("padding: 8px 14px;")
+
+        btn_refill = QPushButton("🩹 CÀO BÙ CÁC CHƯƠNG ĐÃ CHỌN NGAY")
+        btn_refill.setObjectName("accent")
+        btn_refill.setStyleSheet("background-color: #2E7D32; color: white; font-weight: bold; padding: 8px 18px;")
+
+        def _sync_edited_urls():
+            for r, it in enumerate(missing_items):
+                cell = table.item(r, 5)
+                if cell is not None:
+                    it['url'] = cell.text().strip()
+
+        def on_refill():
+            _sync_edited_urls()
+            action_res[0] = "refill"
+            dlg.accept()
+
+        def on_skip():
+            action_res[0] = "skip"
+            dlg.accept()
+
+        def on_cancel():
+            action_res[0] = "cancel"
+            dlg.reject()
+
+        btn_refill.clicked.connect(on_refill)
+        btn_skip.clicked.connect(on_skip)
+        btn_cancel.clicked.connect(on_cancel)
+
+        btn_action_layout.addWidget(btn_cancel)
+        if show_skip_button:
+            btn_action_layout.addWidget(btn_skip)
+        else:
+            btn_skip.hide()
+        btn_action_layout.addWidget(btn_refill)
+        layout.addLayout(btn_action_layout)
+
+        dlg.exec()
+
+        selected_items = [item for chk, item in zip(checkboxes, missing_items) if chk.isChecked()]
+        return action_res[0], selected_items
+
+
+
+# =====================================================================
+# MODULE: giaodien/cuasochinh.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Cửa sổ giao diện chính (PyQt6 MainWindow) cho công cụ Cào Truyện SangTacViet.
+Kế thừa các Mixin để tạo nên TruyenScraperApp / CaoTruyenSTVApp / SangTacVietApp hoàn chỉnh.
+"""
+
+import os
+import sys
+import time
+import re
+import json
+import threading
+import winsound
+
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QSize
+from PyQt6.QtWidgets import (
+    QMainWindow,
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QGridLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QComboBox,
+    QCheckBox,
+    QTextEdit,
+    QGroupBox,
+    QFileDialog,
+    QMessageBox,
+    QSplitter,
+    QFrame,
+    QScrollArea,
+    QDialog,
+    QSpinBox,
+    QAbstractItemView,
+    QApplication,
+)
+from PyQt6.QtGui import QFont, QIcon, QColor, QCloseEvent
+
+
+
+
+class TruyenScraperApp(
+    QMainWindow,
+    BrowserManagerMixin,
+    CaptchaSolverMixin,
+    STVNavigatorMixin,
+    OutputWriterMixin,
+    ScraperEngineMixin,
+    DialogsMixin,
+):
+    signal_log = pyqtSignal(str)
+    signal_warn = pyqtSignal(str)
+    signal_live = pyqtSignal(str, str)
+    signal_run_on_main = pyqtSignal(object)
+
+    _CACHED_BROWSERS = None
+
+    def get_installed_browsers(self):
+        if TruyenScraperApp._CACHED_BROWSERS is not None:
+            return TruyenScraperApp._CACHED_BROWSERS.copy()
+
+        browsers = []
+        paths = {
+            "Chrome": [
+                os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+                os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+                os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe")
+            ],
+            "Edge": [
+                os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+                os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe")
+            ],
+            "Firefox": [
+                os.path.expandvars(r"%ProgramFiles%\Mozilla Firefox\firefox.exe"),
+                os.path.expandvars(r"%ProgramFiles(x86)%\Mozilla Firefox\firefox.exe"),
+                os.path.expandvars(r"%LocalAppData%\Mozilla Firefox\firefox.exe")
+            ]
+        }
+        for name, locations in paths.items():
+            for loc in locations:
+                if os.path.exists(loc):
+                    browsers.append(name)
+                    break
+        if not browsers:
+            browsers = ["Chrome"]
+        browsers.append("Tùy chỉnh (.exe)")
+        TruyenScraperApp._CACHED_BROWSERS = browsers
+        return browsers.copy()
+
+    def load_settings(self):
+        import json
+        settings_path = os.path.join(get_caidataudio_dir(), "settings.json")
+        try:
+            if os.path.exists(settings_path):
+                with open(settings_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if "browser" in data and data["browser"] in self.installed_browsers:
+                        self.browser_var.set(data["browser"])
+                        self.current_browser = data["browser"]
+                    if "browser_profiles" in data and isinstance(data["browser_profiles"], dict):
+                        self.browser_profiles.update(data["browser_profiles"])
+                    if "custom_path" in data and os.path.exists(data["custom_path"]):
+                        self.custom_browser_path_var.set(data["custom_path"])
+                    if "root_dir" in data and os.path.exists(data["root_dir"]):
+                        self.root_dir.set(data["root_dir"])
+                    if "proxy" in data:
+                        self.proxy_var.set(data["proxy"])
+                    if "dns" in data:
+                        self.dns_var.set(data["dns"])
+                    if "custom_dns" in data:
+                        self.custom_dns_var.set(data["custom_dns"])
+                    if "network_mode" in data:
+                        self.network_mode_var.set(data["network_mode"])
+                    if "sim_scroll" in data:
+                        self.sim_scroll_var.set(data["sim_scroll"])
+                    if "sim_random" in data:
+                        self.sim_random_var.set(data["sim_random"])
+                    if "sim_scroll_time_min" in data:
+                        self.sim_scroll_time_min_var.set(data["sim_scroll_time_min"])
+                    if "sim_scroll_time_max" in data:
+                        self.sim_scroll_time_max_var.set(data["sim_scroll_time_max"])
+                    if "sim_scroll_on" in data:
+                        self.sim_scroll_on_var.set(data["sim_scroll_on"])
+                    if "profile" in data and data["profile"]:
+                        self.profile_var.set(data["profile"])
+                    if "sim_scroll_off" in data:
+                        self.sim_scroll_off_var.set(data["sim_scroll_off"])
+                    if "force_sequence" in data:
+                        self.force_sequence_var.set(data["force_sequence"])
+                    if "unattended_mode" in data:
+                        self.unattended_mode_var.set(data["unattended_mode"])
+                    if "raw_chinese" in data:
+                        self.raw_chinese_var.set(data["raw_chinese"])
+        except Exception:
+            pass
+
+    def save_settings(self, *args):
+        import json
+        cur_b = self.browser_var.get()
+        if hasattr(self, 'browser_profiles') and hasattr(self, 'profile_var'):
+            self.browser_profiles[cur_b] = self.profile_var.get()
+        data = {
+            "browser": self.browser_var.get(),
+            "custom_path": self.custom_browser_path_var.get(),
+            "root_dir": self.root_dir.get(),
+            "proxy": self.proxy_var.get(),
+            "dns": self.dns_var.get(),
+            "custom_dns": self.custom_dns_var.get(),
+            "network_mode": self.network_mode_var.get(),
+            "sim_scroll": self.sim_scroll_var.get(),
+            "sim_random": self.sim_random_var.get(),
+            "sim_scroll_time_min": self.sim_scroll_time_min_var.get(),
+            "sim_scroll_time_max": self.sim_scroll_time_max_var.get(),
+            "sim_scroll_on": self.sim_scroll_on_var.get(),
+            "profile": self.profile_var.get(),
+            "browser_profiles": getattr(self, "browser_profiles", {}),
+            "sim_scroll_off": self.sim_scroll_off_var.get(),
+            "force_sequence": self.force_sequence_var.get(),
+            "unattended_mode": self.unattended_mode_var.get(),
+            "raw_chinese": self.raw_chinese_var.get()
+        }
+        settings_path = os.path.join(get_caidataudio_dir(), "settings.json")
+        try:
+            os.makedirs(get_caidataudio_dir(), exist_ok=True)
+            with open(settings_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+        except Exception:
+            pass
+
+    def __init__(self):
+        super().__init__()
+        get_thread_dispatcher()
+        
+        self.signal_log.connect(self._do_log)
+        self.signal_warn.connect(self._do_warn)
+        self.signal_live.connect(self._do_live)
+        self.signal_run_on_main.connect(self._do_run_on_main)
+        
+        self.installed_browsers = self.get_installed_browsers()
+        self.setWindowTitle("Phần Mềm Cào Truyện SangTacViet (STV) Siêu Tốc & Tự Động Thoát Captcha - PyQt6")
+        self.resize(1100, 780)
+        self.setStyleSheet(get_tool_common_qss())
+
+        # Variables
+        self.save_dir = MockVar("")
+        self.root_dir = MockVar("")
+        self.novel_name_var = MockVar("")
+        self.novel_status_var = MockVar("Đang Ra")
+        self.browser_var = MockVar(self.installed_browsers[0])
+        self.custom_browser_path_var = MockVar("")
+        self.browser_profiles = {
+            "Chrome": "chrome",
+            "Edge": "edge",
+            "Firefox": "firefox",
+            "Tùy chỉnh (.exe)": "custom"
+        }
+        
+        self.proxy_var = MockVar("")
+        self.dns_var = MockVar("Google (8.8.8.8, 8.8.4.4)")
+        self.custom_dns_var = MockVar("")
+        
+        # VPN Extension variables
+        self.network_mode_var = MockVar("🌐 Mạng Mặc Định (Trực tiếp)")
+        
+        self.headless_var = MockVar(False)
+        self.format_var = MockVar("Cũ (Chia 10 chương/file)")
+        self.close_browser_var = MockVar(False)
+        self.force_sequence_var = MockVar(False)
+        self.auto_part_var = MockVar(False)
+        self.unattended_mode_var = MockVar(True)
+        self.raw_chinese_var = MockVar(False)
+        self.profile_var = MockVar("chrome")
+        
+        self.sim_scroll_var = MockVar(True)
+        self.sim_random_var = MockVar(False)
+        self.sim_scroll_time_min_var = MockVar(2)
+        self.sim_scroll_time_max_var = MockVar(4)
+        self.sim_scroll_on_var = MockVar(2)
+        self.sim_scroll_off_var = MockVar(2)
+        self.scroll_down_var = MockVar(True)
+        self.add_title_var = MockVar(True)
+        self.block_ads_var = MockVar(False)
+        
+        self.load_settings()
+        
+        self.browser_var.trace_add("write", lambda: self.save_settings())
+        self.custom_browser_path_var.trace_add("write", lambda: self.save_settings())
+        self.proxy_var.trace_add("write", lambda: self.save_settings())
+        self.dns_var.trace_add("write", lambda: self.save_settings())
+        self.custom_dns_var.trace_add("write", lambda: self.save_settings())
+        self.network_mode_var.trace_add("write", lambda: self.save_settings())
+        self.force_sequence_var.trace_add("write", lambda: self.save_settings())
+        self.auto_part_var.trace_add("write", lambda: self.save_settings())
+        self.unattended_mode_var.trace_add("write", lambda: self.save_settings())
+        self.raw_chinese_var.trace_add("write", lambda: self.save_settings())
+        
+        self.sim_scroll_var.trace_add("write", lambda: self.save_settings())
+        self.sim_random_var.trace_add("write", lambda: self.save_settings())
+        self.sim_scroll_time_min_var.trace_add("write", lambda: self.save_settings())
+        self.sim_scroll_time_max_var.trace_add("write", lambda: self.save_settings())
+        self.sim_scroll_on_var.trace_add("write", lambda: self.save_settings())
+        self.sim_scroll_off_var.trace_add("write", lambda: self.save_settings())
+        
+        self.driver = None
+        self.current_browser = self.browser_var.get()
+        
+        self.pause_event = threading.Event()
+        self.pause_event.set()
+        self.is_paused = False
+        self.visited_cids = set()
+        self.visited_urls = set()
+        self.visited_titles = set()
+        self.stv_canonical_chapters = None
+        self.batch_queue = []
+        self.current_batch_index = -1
+        self.is_running_batch = False
+        self.is_auto_start_mode = False
+        self.is_refilling = False
+
+        self.setup_ui()
+
+    def setup_ui(self):
+        central_widget = QWidget()
+        self.setCentralWidget(central_widget)
+        main_layout = QHBoxLayout(central_widget)
+        main_layout.setContentsMargins(6, 6, 6, 6)
+        main_layout.setSpacing(6)
+        
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        main_layout.addWidget(self.splitter)
+        
+        # --- LEFT PANEL (Controls + Console Log) ---
+        self.left_panel = QWidget()
+        left_layout = QVBoxLayout(self.left_panel)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(6)
+        
+        # =========================================================================
+        # 1. GROUP: THÔNG TIN TRUYỆN & CHƯƠNG CÀO
+        # =========================================================================
+        group_novel = QGroupBox("📖 1. Thông Tin Truyện && Chương Cào")
+        grid_novel = QGridLayout(group_novel)
+        grid_novel.setContentsMargins(8, 12, 8, 8)
+        grid_novel.setHorizontalSpacing(8)
+        grid_novel.setVerticalSpacing(6)
+        
+        # Row 0: Link Menu / Link Đọc STV
+        grid_novel.addWidget(QLabel("Link STV:"), 0, 0)
+        
+        url_layout = QVBoxLayout()
+        url_layout.setSpacing(2)
+        
+        self.url_debounce_timer = QTimer(self)
+        self.url_debounce_timer.setSingleShot(True)
+        self.url_debounce_timer.timeout.connect(self._check_url_and_prompt)
+
+        self.url_entry = QLineEdit()
+        self.url_entry.setPlaceholderText("Dán link trang Menu hoặc link đọc chương SangTacViet vào đây...")
+        self.url_entry.textChanged.connect(self.on_url_changed)
+        self.url_entry.returnPressed.connect(self._check_url_and_prompt)
+        url_layout.addWidget(self.url_entry)
+        
+        self.lbl_detect_hint = QLabel("")
+        self.lbl_detect_hint.setWordWrap(True)
+        self.lbl_detect_hint.setStyleSheet("color: #FFC107; font-size: 11px; font-weight: bold; padding: 2px;")
+        self.lbl_detect_hint.hide()
+        url_layout.addWidget(self.lbl_detect_hint)
+        grid_novel.addLayout(url_layout, 0, 1)
+        
+        row0_right = QHBoxLayout()
+        row0_right.setSpacing(6)
+        
+        self.btn_load_info = QPushButton("🔄 Tải Thông Tin")
+        self.btn_load_info.setToolTip("Tải thông tin truyện lên giao diện để chỉnh sửa thủ công")
+        self.btn_load_info.setObjectName("accent")
+        self.btn_load_info.setMinimumWidth(110)
+        self.btn_load_info.clicked.connect(lambda: self.load_st_info(auto_start_after=False))
+        row0_right.addWidget(self.btn_load_info)
+
+        self.btn_batch_file = QPushButton("📋 Nạp File Link TXT")
+        self.btn_batch_file.setToolTip("Nạp file .txt chứa danh sách link (phân tách bằng dấu phẩy hoặc xuống dòng) để cào hàng loạt tự động từ A-Z")
+        self.btn_batch_file.setObjectName("success")
+        self.btn_batch_file.setMinimumWidth(130)
+        self.btn_batch_file.clicked.connect(self.load_batch_txt_file)
+        row0_right.addWidget(self.btn_batch_file)
+
+        grid_novel.addLayout(row0_right, 0, 2)
+        
+        # Row 1: Tên truyện + Trạng thái + Chọn truyện cũ
+        grid_novel.addWidget(QLabel("Tên truyện:"), 1, 0)
+        self.novel_name_entry = QLineEdit()
+        self.novel_name_entry.setPlaceholderText("Tên thư mục lưu truyện...")
+        self.novel_name_entry.textChanged.connect(self.novel_name_var.set)
+        grid_novel.addWidget(self.novel_name_entry, 1, 1)
+        
+        row1_right = QHBoxLayout()
+        row1_right.setSpacing(6)
+        row1_right.addWidget(QLabel("Trạng thái:"))
+        self.combo_status = QComboBox()
+        self.combo_status.addItems(["Hoàn Thành", "Đang Ra", "Tạm Ngưng"])
+        self.combo_status.setCurrentText(self.novel_status_var.get())
+        self.combo_status.currentTextChanged.connect(self.novel_status_var.set)
+        self.combo_status.setMinimumWidth(110)
+        row1_right.addWidget(self.combo_status)
+        
+        btn_resume = QPushButton("📂 Chọn Truyện Cũ (Cào tiếp)")
+        btn_resume.clicked.connect(self.choose_old_novel)
+        row1_right.addWidget(btn_resume)
+        
+        self.btn_refill_missing = QPushButton("🩹 Cào Bù Chương Thiếu")
+        self.btn_refill_missing.setObjectName("success")
+        self.btn_refill_missing.setToolTip("Quét và cào lại các chương bị thiếu, lỗi tải hoặc đánh dấu rỗng trong truyện này")
+        self.btn_refill_missing.clicked.connect(self.on_click_refill_missing_button)
+        row1_right.addWidget(self.btn_refill_missing)
+        grid_novel.addLayout(row1_right, 1, 2)
+        
+        # Row 2: Phạm vi chương + Thống kê + Tài khoản/Mật khẩu
+        grid_novel.addWidget(QLabel("Chương cào:"), 2, 0)
+        
+        row2_left = QHBoxLayout()
+        row2_left.setSpacing(6)
+        self.start_chap_entry = QLineEdit()
+        self.start_chap_entry.setPlaceholderText("Từ")
+        self.start_chap_entry.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.start_chap_entry.setFixedWidth(55)
+        self.start_chap_entry.textChanged.connect(self.on_start_chap_changed)
+        row2_left.addWidget(self.start_chap_entry)
+        
+        lbl_to = QLabel("➜")
+        lbl_to.setStyleSheet("color: #888888; font-weight: bold;")
+        row2_left.addWidget(lbl_to)
+        
+        self.end_chap_entry = QLineEdit()
+        self.end_chap_entry.setPlaceholderText("Đến")
+        self.end_chap_entry.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.end_chap_entry.setFixedWidth(55)
+        row2_left.addWidget(self.end_chap_entry)
+        
+        self.lbl_info = QLabel("Đã Cào: ? | Online: ?")
+        self.lbl_info.setObjectName("lbl_accent")
+        row2_left.addWidget(self.lbl_info)
+        row2_left.addStretch()
+        grid_novel.addLayout(row2_left, 2, 1)
+        
+        auth_layout = QHBoxLayout()
+        auth_layout.setSpacing(6)
+        auth_layout.addWidget(QLabel("👤 TK:"))
+        self.user_entry = QLineEdit("Shu.0311")
+        self.user_entry.setMinimumWidth(110)
+        auth_layout.addWidget(self.user_entry, stretch=1)
+        
+        auth_layout.addWidget(QLabel("MK:"))
+        self.pwd_entry = QLineEdit("Shu.mahiru.0311")
+        self.pwd_entry.setEchoMode(QLineEdit.EchoMode.Password)
+        self.pwd_entry.setMinimumWidth(125)
+        auth_layout.addWidget(self.pwd_entry, stretch=1)
+        
+        self.btn_toggle_pwd = QPushButton("👁️")
+        self.btn_toggle_pwd.setFixedSize(28, 26)
+        self.btn_toggle_pwd.setToolTip("Hiện / Ẩn mật khẩu")
+        self.btn_toggle_pwd.clicked.connect(self.toggle_password_visibility)
+        auth_layout.addWidget(self.btn_toggle_pwd)
+        
+        self.btn_clear_login = QPushButton("🗑 Đăng Xuất")
+        self.btn_clear_login.setStyleSheet("background-color: #b71c1c; color: white; padding: 3px 8px; font-weight: bold;")
+        self.btn_clear_login.clicked.connect(self.clear_browser_login)
+        auth_layout.addWidget(self.btn_clear_login)
+        grid_novel.addLayout(auth_layout, 2, 2)
+        
+        # Row 3: Thư mục tổng (Root) & Định dạng xuất
+        grid_novel.addWidget(QLabel("Nơi lưu:"), 3, 0)
+        
+        save_path_layout = QHBoxLayout()
+        save_path_layout.setSpacing(6)
+        self.root_dir_label = QLabel(self.root_dir.get())
+        self.root_dir_label.setStyleSheet("background-color: #1f1f22; color: #4caf50; font-family: Consolas, monospace; font-size: 9pt; border: 1px solid #35353a; border-radius: 4px; padding: 4px 8px;")
+        save_path_layout.addWidget(self.root_dir_label, stretch=1)
+        
+        btn_root = QPushButton("📁 Chọn Thư Mục")
+        btn_root.clicked.connect(self.choose_root_directory)
+        save_path_layout.addWidget(btn_root)
+        grid_novel.addLayout(save_path_layout, 3, 1)
+        
+        format_layout = QHBoxLayout()
+        format_layout.setSpacing(6)
+        format_layout.addWidget(QLabel("Định dạng:"))
+        self.format_combo = QComboBox()
+        self.format_combo.addItems(["Cũ (Chia 10 chương/file)", "Mới (Gộp 1 file có tag #vol, #ch)"])
+        self.format_combo.setCurrentText(self.format_var.get())
+        self.format_combo.currentTextChanged.connect(self.format_var.set)
+        format_layout.addWidget(self.format_combo, stretch=1)
+        grid_novel.addLayout(format_layout, 3, 2)
+        
+        left_layout.addWidget(group_novel)
+        
+        # =========================================================================
+        # 2. GROUP: TRÌNH DUYỆT & KẾT NỐI MẠNG
+        # =========================================================================
+        group_env = QGroupBox("🌐 2. Trình Duyệt && Kết Nối Mạng")
+        grid_env = QGridLayout(group_env)
+        grid_env.setContentsMargins(8, 12, 8, 8)
+        grid_env.setHorizontalSpacing(8)
+        grid_env.setVerticalSpacing(6)
+        
+        # Row 0: Trình duyệt & Profile
+        grid_env.addWidget(QLabel("Trình duyệt:"), 0, 0)
+        
+        browser_layout = QHBoxLayout()
+        browser_layout.setSpacing(6)
+        self.browser_combo = QComboBox()
+        self.browser_combo.addItems(self.installed_browsers)
+        self.browser_combo.setCurrentText(self.browser_var.get())
+        self.browser_combo.currentTextChanged.connect(self.browser_var.set)
+        self.browser_combo.currentTextChanged.connect(self.on_browser_selected)
+        self.browser_combo.setMinimumWidth(110)
+        browser_layout.addWidget(self.browser_combo)
+        
+        self.custom_browser_label = QLabel(self.custom_browser_path_var.get())
+        self.custom_browser_label.setStyleSheet("color: gray;")
+        browser_layout.addWidget(self.custom_browser_label)
+        browser_layout.addStretch()
+        grid_env.addLayout(browser_layout, 0, 1)
+        
+        profile_layout = QHBoxLayout()
+        profile_layout.setSpacing(6)
+        profile_layout.addWidget(QLabel("Profile:"))
+        self.profile_combo = QComboBox()
+        def _on_profile_changed(text):
+            if text:
+                self.profile_var.set(text)
+                if hasattr(self, 'browser_profiles') and hasattr(self, 'current_browser'):
+                    self.browser_profiles[self.current_browser] = text
+                if hasattr(self, 'save_settings'):
+                    try:
+                        self.save_settings()
+                    except Exception:
+                        pass
+        self.profile_combo.currentTextChanged.connect(_on_profile_changed)
+        self.profile_combo.setMinimumWidth(105)
+        profile_layout.addWidget(self.profile_combo, stretch=1)
+        
+        self.btn_open_profile = QPushButton("📁 Mở Thư Mục")
+        self.btn_open_profile.setStyleSheet("background-color: #2e7d32; color: white; font-weight: bold; padding: 4px 8px;")
+        self.btn_open_profile.setToolTip("Mở trực tiếp thư mục Profile trình duyệt trong Windows Explorer")
+        self.btn_open_profile.clicked.connect(self.open_current_profile_dir)
+        profile_layout.addWidget(self.btn_open_profile)
+        
+        self.btn_add_profile = QPushButton("➕ Thêm")
+        self.btn_add_profile.setToolTip("Tạo thêm một thư mục Profile riêng biệt mới")
+        self.btn_add_profile.clicked.connect(self.add_new_profile)
+        profile_layout.addWidget(self.btn_add_profile)
+        
+        self.btn_del_profile = QPushButton("🗑️ Xóa")
+        self.btn_del_profile.setStyleSheet("background-color: #c62828; color: white; padding: 4px 8px;")
+        self.btn_del_profile.setToolTip("Xóa thư mục Profile đang chọn")
+        self.btn_del_profile.clicked.connect(self.delete_current_profile)
+        profile_layout.addWidget(self.btn_del_profile)
+        grid_env.addLayout(profile_layout, 0, 2)
+        
+        # Row 1: DNS & Chế độ Mạng / Proxy
+        grid_env.addWidget(QLabel("DNS Trình duyệt:"), 1, 0)
+        
+        dns_layout = QHBoxLayout()
+        dns_layout.setSpacing(6)
+        self.dns_combo = QComboBox()
+        self.dns_combo.addItems([
+            "Mặc định hệ thống", 
+            "Google (8.8.8.8, 8.8.4.4)", 
+            "Cloudflare (1.1.1.1)", 
+            "AdGuard (Chặn QC)",
+            "Tùy chỉnh DoH URL..."
+        ])
+        self.dns_combo.setCurrentText(self.dns_var.get())
+        self.dns_combo.currentTextChanged.connect(self.dns_var.set)
+        self.dns_combo.setMinimumWidth(150)
+        dns_layout.addWidget(self.dns_combo)
+        
+        self.custom_dns_entry = QLineEdit()
+        self.custom_dns_entry.setPlaceholderText("Nhập link DoH (VD: https://dns.google/dns-query)")
+        self.custom_dns_entry.setText(self.custom_dns_var.get())
+        self.custom_dns_entry.textChanged.connect(self.custom_dns_var.set)
+        self.custom_dns_entry.setVisible(self.dns_var.get() == "Tùy chỉnh DoH URL...")
+        def on_dns_changed(val):
+            self.custom_dns_entry.setVisible(val == "Tùy chỉnh DoH URL...")
+        self.dns_combo.currentTextChanged.connect(on_dns_changed)
+        dns_layout.addWidget(self.custom_dns_entry, stretch=1)
+        grid_env.addLayout(dns_layout, 1, 1)
+        
+        net_mode_layout = QHBoxLayout()
+        net_mode_layout.setSpacing(6)
+        net_mode_layout.addWidget(QLabel("Chế độ:"))
+        self.network_mode_combo = QComboBox()
+        self.network_mode_combo.addItems([
+            "🌐 Mạng Mặc Định (Trực tiếp / Vượt Tường Lửa)",
+            "🤖 Cài Proton VPN (Mở Tab Cài Đặt)",
+            "⚙️ Proxy Thủ Công (Nhập IP:Port)"
+        ])
+        self.network_mode_combo.setCurrentText(self.network_mode_var.get())
+        self.network_mode_combo.currentTextChanged.connect(self.network_mode_var.set)
+        self.network_mode_combo.setMinimumWidth(210)
+        net_mode_layout.addWidget(self.network_mode_combo, stretch=1)
+        
+        self.w_manual_proxy = QWidget()
+        l_proxy = QHBoxLayout(self.w_manual_proxy)
+        l_proxy.setContentsMargins(0, 0, 0, 0)
+        l_proxy.setSpacing(4)
+        l_proxy.addWidget(QLabel("IP:Port:"))
+        self.proxy_entry = QLineEdit()
+        self.proxy_entry.setPlaceholderText("VD: 127.0.0.1:8080")
+        self.proxy_entry.setText(self.proxy_var.get())
+        self.proxy_entry.textChanged.connect(self.proxy_var.set)
+        self.proxy_entry.setFixedWidth(120)
+        l_proxy.addWidget(self.proxy_entry)
+        net_mode_layout.addWidget(self.w_manual_proxy)
+        
+        def update_network_ui(val):
+            self.w_manual_proxy.setVisible(False)
+            if "Proxy Thủ Công" in val:
+                self.w_manual_proxy.setVisible(True)
+                
+        self.network_mode_combo.currentTextChanged.connect(update_network_ui)
+        update_network_ui(self.network_mode_combo.currentText())
+        grid_env.addLayout(net_mode_layout, 1, 2)
+        
+        left_layout.addWidget(group_env)
+        
+        # =========================================================================
+        # 3. GROUP: TÙY CHỌN CÀO & CHỐNG CHẶN
+        # =========================================================================
+        opt_group = QGroupBox("⚡ 3. Tùy Chọn Cào && Chống Chặn")
+        opt_layout = QGridLayout(opt_group)
+        opt_layout.setContentsMargins(8, 12, 8, 8)
+        opt_layout.setHorizontalSpacing(10)
+        opt_layout.setVerticalSpacing(4)
+        
+        def make_chk(text, var):
+            chk = QCheckBox(text)
+            chk.setChecked(bool(var.get()))
+            def on_state(state):
+                v = (state == 2)
+                if var.get() != v:
+                    var.set(v)
+            chk.stateChanged.connect(on_state)
+            def on_var_change():
+                v = bool(var.get())
+                if chk.isChecked() != v:
+                    chk.blockSignals(True)
+                    chk.setChecked(v)
+                    chk.blockSignals(False)
+            if hasattr(var, 'trace_add'):
+                var.trace_add("write", on_var_change)
+            return chk
+            
+        opt_layout.addWidget(make_chk("Chạy ẩn trình duyệt", self.headless_var), 0, 0)
+        opt_layout.addWidget(make_chk("Tự động kéo xuống cuối", self.scroll_down_var), 0, 1)
+        opt_layout.addWidget(make_chk("Thêm tên chương vào đầu", self.add_title_var), 0, 2)
+        
+        chk_seq = make_chk("Ép số chương tuần tự", self.force_sequence_var)
+        chk_seq.setToolTip("Tự động BẬT khi phát hiện truyện chia phần (reset về chương 1) để lưu nối tiếp liên tục (1..N), chống nhồi đè file. Tự động TẮT với truyện thường.")
+        opt_layout.addWidget(chk_seq, 1, 0)
+        opt_layout.addWidget(make_chk("Đóng trình duyệt khi xong", self.close_browser_var), 1, 1)
+        chk_raw = make_chk("Cào Raw Trung (tắt dịch)", self.raw_chinese_var)
+        chk_raw.setToolTip("Đặt cookie transmode=chinese trên SangTacViet để tắt dịch Vietphrase và giữ nguyên văn bản tiếng Trung gốc.")
+        opt_layout.addWidget(chk_raw, 1, 2)
+        
+        opt_layout.addWidget(make_chk("Chế độ treo máy (Tự vượt 4002 && hoãn cào)", self.unattended_mode_var), 2, 0, 1, 3)
+        
+        sep_sim = QFrame()
+        sep_sim.setFrameShape(QFrame.Shape.VLine)
+        sep_sim.setFrameShadow(QFrame.Shadow.Sunken)
+        sep_sim.setStyleSheet("color: #444444;")
+        opt_layout.addWidget(sep_sim, 0, 3, 3, 1)
+        
+        sim_cont_widget = QWidget()
+        sim_cont_layout = QHBoxLayout(sim_cont_widget)
+        sim_cont_layout.setContentsMargins(0, 0, 0, 0)
+        sim_cont_layout.setSpacing(4)
+        sim_cont_chk = make_chk("Lướt chậm liên tục", self.sim_scroll_var)
+        sim_cont_layout.addWidget(sim_cont_chk)
+        sim_cont_layout.addWidget(QLabel("(Từ:"))
+        spin_time_min = QSpinBox()
+        spin_time_min.setRange(1, 999)
+        spin_time_min.setValue(int(self.sim_scroll_time_min_var.get()))
+        spin_time_min.valueChanged.connect(self.sim_scroll_time_min_var.set)
+        sim_cont_layout.addWidget(spin_time_min)
+        sim_cont_layout.addWidget(QLabel("-"))
+        spin_time_max = QSpinBox()
+        spin_time_max.setRange(1, 999)
+        spin_time_max.setValue(int(self.sim_scroll_time_max_var.get()))
+        spin_time_max.valueChanged.connect(self.sim_scroll_time_max_var.set)
+        sim_cont_layout.addWidget(spin_time_max)
+        sim_cont_layout.addWidget(QLabel("s)"))
+        sim_cont_layout.addStretch()
+        opt_layout.addWidget(sim_cont_widget, 0, 4)
+        
+        sim_rand_widget = QWidget()
+        sim_rand_layout = QHBoxLayout(sim_rand_widget)
+        sim_rand_layout.setContentsMargins(0, 0, 0, 0)
+        sim_rand_layout.setSpacing(4)
+        sim_rand_chk = make_chk("Lướt ngẫu nhiên", self.sim_random_var)
+        sim_rand_layout.addWidget(sim_rand_chk)
+        
+        lbl_on = QLabel("(Bật:")
+        sim_rand_layout.addWidget(lbl_on)
+        spin_on = QSpinBox()
+        spin_on.setRange(0, 999)
+        spin_on.setValue(int(self.sim_scroll_on_var.get()))
+        spin_on.valueChanged.connect(self.sim_scroll_on_var.set)
+        sim_rand_layout.addWidget(spin_on)
+        
+        lbl_off = QLabel("Tắt:")
+        sim_rand_layout.addWidget(lbl_off)
+        spin_off = QSpinBox()
+        spin_off.setRange(0, 999)
+        spin_off.setValue(int(self.sim_scroll_off_var.get()))
+        spin_off.valueChanged.connect(self.sim_scroll_off_var.set)
+        sim_rand_layout.addWidget(spin_off)
+        lbl_close = QLabel(")")
+        sim_rand_layout.addWidget(lbl_close)
+        sim_rand_layout.addStretch()
+        opt_layout.addWidget(sim_rand_widget, 1, 4)
+        
+        def toggle_sim_config(state):
+            is_checked = (state == 2)
+            lbl_on.setVisible(is_checked)
+            spin_on.setVisible(is_checked)
+            lbl_off.setVisible(is_checked)
+            spin_off.setVisible(is_checked)
+            lbl_close.setVisible(is_checked)
+            if is_checked:
+                self.sim_scroll_var.set(False)
+            
+        sim_rand_chk.stateChanged.connect(toggle_sim_config)
+        toggle_sim_config(2 if self.sim_random_var.get() else 0)
+        
+        left_layout.addWidget(opt_group)
+        
+        # =========================================================================
+        # 4. ACTION BAR
+        # =========================================================================
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(8)
+        self.run_btn = QPushButton("🚀 BẮT ĐẦU CÀO")
+        self.run_btn.setObjectName("accent")
+        self.run_btn.setFixedHeight(34)
+        self.run_btn.clicked.connect(self.start_scraping_thread)
+        btn_layout.addWidget(self.run_btn, stretch=2)
+        
+        self.pause_btn = QPushButton("⏸ TẠM DỪNG")
+        self.pause_btn.setEnabled(False)
+        self.pause_btn.setFixedHeight(34)
+        self.pause_btn.clicked.connect(self.toggle_pause)
+        btn_layout.addWidget(self.pause_btn, stretch=1)
+        
+        self.stop_btn = QPushButton("⏹ DỪNG HẲN")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.setFixedHeight(34)
+        self.stop_btn.setStyleSheet("QPushButton:enabled { background-color: #8b0000; border-color: #b22222; font-weight: bold; }")
+        self.stop_btn.clicked.connect(self.stop_scraping)
+        btn_layout.addWidget(self.stop_btn, stretch=1)
+        
+        self.refresh_btn = QPushButton("🔄 LÀM MỚI BROWSER")
+        self.refresh_btn.setFixedHeight(34)
+        self.refresh_btn.clicked.connect(self.refresh_browser_thread)
+        btn_layout.addWidget(self.refresh_btn, stretch=1)
+        
+        self.btn_toggle_preview = QPushButton("👁️ Ẩn Xem Trước")
+        self.btn_toggle_preview.setFixedHeight(34)
+        self.btn_toggle_preview.setToolTip("Bật / Ẩn khung xem trước (Cố định tỷ lệ 1/4 màn hình)")
+        self.btn_toggle_preview.setStyleSheet("QPushButton { background-color: #2b2b32; color: #4daafc; font-weight: bold; border: 1px solid #3d3d45; } QPushButton:hover { background-color: #383842; border-color: #4daafc; }")
+        self.btn_toggle_preview.clicked.connect(self.toggle_preview)
+        btn_layout.addWidget(self.btn_toggle_preview, stretch=1)
+        left_layout.addLayout(btn_layout)
+        
+        # =========================================================================
+        # 5. LOG CONSOLE (STRETCH = 1)
+        # =========================================================================
+        self.log_widget = QTextEdit()
+        self.log_widget.setReadOnly(True)
+        self.log_area = LogAreaWrapper(self.log_widget)
+        self.warn_area = self.log_area
+        left_layout.addWidget(self.log_widget, stretch=1)
+        
+        self.splitter.addWidget(self.left_panel)
+        
+        # --- RIGHT PANEL (Live Preview - Khóa cố định 1/4) ---
+        self.right_panel = QWidget()
+        right_layout = QVBoxLayout(self.right_panel)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(6)
+        
+        right_header = QHBoxLayout()
+        right_header.setContentsMargins(0, 0, 0, 0)
+        lbl_preview_title = QLabel("👁️ Xem trước (1/4):")
+        lbl_preview_title.setStyleSheet("font-weight: bold; color: #4daafc;")
+        right_header.addWidget(lbl_preview_title)
+        right_header.addStretch()
+        
+        self.btn_close_preview = QPushButton("✕ Ẩn")
+        self.btn_close_preview.setToolTip("Ẩn khung xem trước để lấy toàn bộ không gian cho phần điều khiển và log")
+        self.btn_close_preview.clicked.connect(self.toggle_preview)
+        right_header.addWidget(self.btn_close_preview)
+        right_layout.addLayout(right_header)
+        
+        self.live_widget = QTextEdit()
+        self.live_widget.setReadOnly(True)
+        self.live_area = LogAreaWrapper(self.live_widget)
+        right_layout.addWidget(self.live_widget, stretch=1)
+        
+        self.splitter.addWidget(self.right_panel)
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setCollapsible(0, False)
+        self.splitter.setCollapsible(1, True)
+        
+        # Sync label to variable change
+        self.root_dir.trace_add("write", lambda: self.safe_emit_run_on_main(lambda: self.root_dir_label.setText(self.root_dir.get())))
+        self.custom_browser_path_var.trace_add("write", lambda: self.safe_emit_run_on_main(lambda: self.custom_browser_label.setText(self.custom_browser_path_var.get())))
+        self.refresh_profile_list()
+        self._update_theme_components(get_current_theme())
+
+    def _update_theme_components(self, theme_name=None):
+        """Cập nhật đồng bộ các widget động theo bảng màu theme"""
+        t = get_tokens(theme_name)
+        if hasattr(self, 'root_dir_label'):
+            self.root_dir_label.setStyleSheet(
+                f"background-color: {t['bg_input']}; color: {t['success']}; font-family: Consolas, monospace; font-size: 9pt; border: 1px solid {t['border']}; border-radius: 4px; padding: 4px 8px;"
+            )
+        if hasattr(self, 'btn_toggle_preview'):
+            is_visible = getattr(self, 'right_panel', None) and self.right_panel.isVisible()
+            if is_visible:
+                self.btn_toggle_preview.setStyleSheet(
+                    f"QPushButton {{ background-color: {t['bg_card']}; color: {t['accent']}; font-weight: bold; border: 1px solid {t['border']}; }} QPushButton:hover {{ background-color: {t['bg_hover']}; border-color: {t['accent']}; }}"
+                )
+            else:
+                self.btn_toggle_preview.setStyleSheet(
+                    f"QPushButton {{ background-color: {t['accent_bg_subtle']}; color: {t['accent']}; font-weight: bold; border: 1px solid {t['accent_border_subtle']}; }} QPushButton:hover {{ background-color: {t['accent']}; color: #ffffff; }}"
+                )
+        if hasattr(self, 'btn_close_preview'):
+            self.btn_close_preview.setStyleSheet(
+                f"QPushButton {{ background-color: {t['bg_card']}; color: {t['text_secondary']}; border: 1px solid {t['border']}; padding: 2px 8px; font-size: 8.5pt; border-radius: 3px; }} QPushButton:hover {{ background-color: {t['danger']}; color: #ffffff; border-color: {t['danger']}; }}"
+            )
+
+    def toggle_password_visibility(self):
+        """Hiện hoặc ẩn ký tự mật khẩu."""
+        if not hasattr(self, 'pwd_entry') or not hasattr(self, 'btn_toggle_pwd'):
+            return
+        if self.pwd_entry.echoMode() == QLineEdit.EchoMode.Password:
+            self.pwd_entry.setEchoMode(QLineEdit.EchoMode.Normal)
+            self.btn_toggle_pwd.setText("🙈")
+            self.btn_toggle_pwd.setToolTip("Ẩn mật khẩu (dạng chấm •••)")
+        else:
+            self.pwd_entry.setEchoMode(QLineEdit.EchoMode.Password)
+            self.btn_toggle_pwd.setText("👁️")
+            self.btn_toggle_pwd.setToolTip("Hiện mật khẩu")
+
+    def toggle_preview(self):
+        """Bật / Ẩn cửa sổ xem trước (Khóa tỷ lệ 1/4)."""
+        if not hasattr(self, 'right_panel'):
+            return
+        is_visible = self.right_panel.isVisible()
+        if is_visible:
+            self.right_panel.hide()
+            self.btn_toggle_preview.setText("👁️ Xem Trước (1/4)")
+        else:
+            self.right_panel.show()
+            self.btn_toggle_preview.setText("👁️ Ẩn Xem Trước")
+            self.apply_preview_1_4()
+        self._update_theme_components(get_current_theme())
+
+    def apply_preview_1_4(self):
+        """Khóa cố định tỷ lệ khung Xem Trước chiếm đúng 1/4 chiều rộng màn hình."""
+        if hasattr(self, 'splitter') and hasattr(self, 'right_panel') and self.right_panel.isVisible():
+            total_w = self.splitter.width()
+            if total_w > 100:
+                right_w = max(180, total_w // 4)
+                left_w = total_w - right_w
+                self.splitter.setSizes([left_w, right_w])
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.apply_preview_1_4()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(50, self.apply_preview_1_4)
+
+    def get_close_status(self):
+        """Trả về (can_close, title, message, block_close) cho AudioYT Launcher khi hỏi đóng tab."""
+        is_busy = bool(
+            getattr(self, 'is_running', False)
+            or getattr(self, 'is_crawling', False)
+            or getattr(self, 'is_refilling', False)
+            or getattr(self, 'is_running_batch', False)
+        )
+        if is_busy:
+            return (
+                False,
+                "Xác nhận đóng Cào Truyện STV",
+                "⚠️ Tool Cào Truyện STV đang trong tiến trình cào dữ liệu!\n\nNếu đóng tab lúc này, quá trình cào đang dở sẽ bị dừng.\n\nBạn có chắc chắn muốn DỪNG và ĐÓNG TAB không?",
+                False,
+            )
+        return (True, "", "", False)
+
+    def shutdown(self):
+        """Dọn dẹp triệt để luồng cào, timer và trình duyệt khi đóng tab từ Launcher."""
+        self.is_stopped = True
+        self.is_running = False
+        self.is_crawling = False
+        self.is_running_batch = False
+        self.is_paused = False
+        if hasattr(self, 'pause_event'):
+            try:
+                self.pause_event.set()
+            except Exception:
+                pass
+        if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
+            try:
+                self._auto_resume_timer.cancel()
+            except Exception:
+                pass
+            self._auto_resume_timer = None
+        self._stop_smart_poll = True
+        drv = getattr(self, 'driver', None)
+        if drv is not None:
+            self.driver = None
+            try:
+                drv.quit()
+            except Exception:
+                pass
+
+    def closeEvent(self, event: QCloseEvent):
+        # Đánh dấu dừng cào ngay lập tức để luồng ngầm dừng vòng lặp và không truy cập UI
+        self.is_stopped = True
+        self.is_paused = False
+        if hasattr(self, 'pause_event'):
+            self.pause_event.set()
+        if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
+            try:
+                self._auto_resume_timer.cancel()
+            except Exception:
+                pass
+            self._auto_resume_timer = None
+        self._stop_smart_poll = True
+
+        # Tuyệt đối không gọi self.driver.current_url hay mở QMessageBox.exec() trên Main GUI Thread
+        # vì sẽ gây treo cứng (deadlock Win32 / modal container) khi chạy trong AudioYT Launcher.
+        should_close = bool(getattr(self, 'close_browser_var', None) and self.close_browser_var.get())
+        keep_browser = not should_close
+
+        self.on_closing(keep_browser=keep_browser)
+        event.accept()
+
+    # Wrap .get() for entry fields so logic works unmodified
+    class EntryWrapper:
+        def __init__(self, qlineedit): self.q = qlineedit
+        def get(self): return self.q.text()
+    
+    @property
+    def url_entry_wrap(self): return self.EntryWrapper(self.url_entry)
+    @property
+    def start_chap_entry_wrap(self): return self.EntryWrapper(self.start_chap_entry)
+    @property
+    def end_chap_entry_wrap(self): return self.EntryWrapper(self.end_chap_entry)
+
+    def update_live_preview(self, title, content):
+        try:
+            self.signal_live.emit(title, content)
+        except RuntimeError:
+            pass
+
+    def _do_live(self, title, content):
+        self.live_area.delete(None, None)
+        preview_text = f"➤ {title}\n" + "="*40 + f"\n\n{content}"
+        self.live_area.insert(None, preview_text)
+        # Cuộn lên đầu thay vì xuống cuối
+        scrollbar = self.live_area.q.verticalScrollBar()
+        scrollbar.setValue(0)
+
+    def warn_log(self, message):
+        try:
+            self.signal_warn.emit(message)
+        except RuntimeError:
+            pass
+
+    def _do_warn(self, message):
+        self.warn_area.insert(None, message + "\n")
+        self.warn_area.see(None)
+        if os.environ.get("AUDIOYT_HOSTED") == "1":
+            print(message, flush=True)
+
+    def log(self, message):
+        try:
+            self.signal_log.emit(message)
+        except RuntimeError:
+            pass
+
+    def _do_log(self, message):
+        self.log_area.insert(None, message + "\n")
+        self.log_area.see(None)
+        if os.environ.get("AUDIOYT_HOSTED") == "1":
+            skip_chapter_keywords = (
+                "Đang đọc từ từ",
+                "Bỏ qua giả lập đọc",
+                "Lưu Xong [Chương",
+                "Lưu Xong [Chapter",
+                "Điều hướng vào Chương",
+            )
+            if not any(k in message for k in skip_chapter_keywords):
+                print(message, flush=True)
+        
+    def _do_run_on_main(self, func):
+        try:
+            func()
+        except Exception as e:
+            print(f"Error in _do_run_on_main: {e}")
+
+    def safe_emit_run_on_main(self, *args):
+        try:
+            self.signal_run_on_main.emit(*args)
+        except RuntimeError:
+            pass
+
+    def choose_root_directory(self):
+        folder_selected = QFileDialog.getExistingDirectory(self, "Chọn thư mục tổng (Root)")
+        if folder_selected:
+            self.root_dir.set(folder_selected)
+            self.save_settings()
+
+    def on_start_chap_changed(self, text):
+        val = text.strip()
+        if hasattr(self, 'lbl_detect_hint'):
+            if val:
+                self.lbl_detect_hint.setText(f"✏️ Đang cấu hình bắt đầu cào từ Chương {val}.")
+                self.lbl_detect_hint.setStyleSheet("color: #00BCD4; font-size: 11px; font-weight: bold; padding: 2px;")
+                self.lbl_detect_hint.show()
+            else:
+                self.lbl_detect_hint.setText("⚠️ Vui lòng nhập số chương bạn muốn bắt đầu cào vào ô 'Từ chương số' bên dưới!")
+                self.lbl_detect_hint.setStyleSheet("color: #FF9800; font-size: 11px; font-weight: bold; padding: 2px;")
+                self.lbl_detect_hint.show()
+        if hasattr(self, 'start_chap_entry') and val:
+            self.start_chap_entry.setStyleSheet("")
+
+    def on_click_refill_missing_button(self):
+        """Xử lý sự kiện bấm nút '🩹 Cào Bù Chương Thiếu'."""
+        if getattr(self, 'is_refilling', False):
+            QMessageBox.information(self, "Đang Cào Bù", "Tiến trình cào bù chương thiếu đang chạy!")
+            return
+        if getattr(self, 'is_crawling', False) or (hasattr(self, 'run_btn') and not self.run_btn.isEnabled()):
+            QMessageBox.warning(self, "Đang Bận", "Tool đang chạy tiến trình cào dữ liệu. Vui lòng đợi xong hoặc bấm '⏹ DỪNG HẲN' trước khi cào bù!")
+            return
+
+        if hasattr(self, 'url_debounce_timer') and self.url_debounce_timer.isActive():
+            self.url_debounce_timer.stop()
+
+        directory = self.save_dir.get().strip() if hasattr(self, 'save_dir') else ""
+        if not directory or not os.path.exists(directory):
+            root = self.root_dir.get() if os.path.exists(self.root_dir.get()) else ""
+            folder_selected = QFileDialog.getExistingDirectory(self, "Chọn thư mục truyện cần quét và cào bù chương thiếu", root)
+            if not folder_selected:
+                return
+            directory = folder_selected
+            self.save_dir.set(directory)
+            folder_name = os.path.basename(folder_selected)
+            match = re.match(r'^(Hoàn Thành|Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', folder_name)
+            if match:
+                self.novel_status_var.set(match.group(1))
+                self.combo_status.setCurrentText(match.group(1))
+                self.novel_name_var.set(match.group(2))
+                self.novel_name_entry.setText(match.group(2))
+            else:
+                self.novel_name_var.set(folder_name)
+                self.novel_name_entry.setText(folder_name)
+
+        out_format = self.format_var.get() if hasattr(self, 'format_var') else "Cũ"
+        missing = self.scan_novel_missing_and_marked_chapters(directory, out_format)
+        if not missing:
+            QMessageBox.information(
+                self,
+                "Không Có Chương Thiếu",
+                f"🎉 Tuyệt vời!\n\nThư mục truyện:\n'{os.path.basename(directory)}'\n\n"
+                "Đã kiểm tra toàn bộ các file: Đầy đủ 100% chương tuần tự và không có chương nào bị đánh dấu lỗi hoặc rỗng!"
+            )
+            return
+
+        action, selected_missing = self.show_missing_chapters_dialog(missing, directory, show_skip_button=False)
+        if action == "refill" and selected_missing:
+            self.start_refill_missing_chapters(selected_missing, directory)
+
+
+    def switch_tool(self, target_script):
+        from PyQt6.QtWidgets import QApplication, QMessageBox
+        import subprocess, sys, os
+        
+        # Nếu đang chạy bên trong AudioYT Launcher (qua tool_host hoặc in-process)
+        if os.environ.get("AUDIOYT_HOSTED") == "1":
+            app_class_name = "SangTacVietApp" if "STV" in target_script else "TruyenScraperApp"
+            print(f"CMD_SWITCH_TOOL:{app_class_name}", flush=True)
+            if getattr(self, 'driver', None):
+                if hasattr(self, 'safe_quit_driver'):
+                    self.safe_quit_driver()
+                else:
+                    try: self.driver.quit()
+                    except: pass
+                    self.driver = None
+            self.closeEvent = lambda e: e.accept()
+            self.close()
+            return
+
+        audio_yt_app = None
+        for w in QApplication.topLevelWidgets():
+            if w.inherits("QMainWindow") and hasattr(w, "open_tool"):
+                audio_yt_app = w
+                break
+                
+        if audio_yt_app:
+            app_class_name = "SangTacVietApp" if target_script == "toolcaotruyenSTV.py" else "TruyenScraperApp"
+            current_idx = audio_yt_app.tabs.indexOf(self)
+            if current_idx != -1:
+                tab_title = audio_yt_app.tabs.tabText(current_idx)
+                tab_id = audio_yt_app.tabs.tabToolTip(current_idx)
+                
+                if getattr(self, 'driver', None):
+                    if hasattr(self, 'safe_quit_driver'):
+                        self.safe_quit_driver()
+                    else:
+                        try: self.driver.quit()
+                        except: pass
+                        self.driver = None
+                
+                audio_yt_app.close_tab(current_idx)
+                audio_yt_app.open_tool(tab_id, tab_title, app_class_name, insert_index=current_idx)
+                return
+                
+        script_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), target_script)
+        if os.path.exists(script_path):
+            subprocess.Popen([sys.executable, script_path])
+            if getattr(self, 'driver', None):
+                if hasattr(self, 'safe_quit_driver'):
+                    self.safe_quit_driver()
+                else:
+                    try: self.driver.quit()
+                    except: pass
+                    self.driver = None
+            self.close()
+        else:
+            QMessageBox.warning(self, "Lỗi", f"Không tìm thấy file {target_script}")
+
+    def stop_scraping(self):
+        if getattr(self, 'is_stopped', True):
+            return
+
+        # 1. Đánh dấu dừng ngay lập tức 100% không chờ đợi (Zero-blocking)
+        self.is_stopped = True
+        self.is_paused = False
+        if hasattr(self, 'pause_event'):
+            self.pause_event.set()
+        self.batch_queue = []
+        self.current_batch_index = -1
+        self.is_running_batch = False
+        self.is_auto_start_mode = False
+        self.is_refilling = False
+        self.is_auto_run = False
+        if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
+            try:
+                self._auto_resume_timer.cancel()
+            except Exception:
+                pass
+            self._auto_resume_timer = None
+        self._stop_smart_poll = True
+
+        self.stop_btn.setEnabled(False)
+        self.pause_btn.setEnabled(False)
+        self.pause_btn.setText("⏸ TẠM DỪNG")
+        self.log("⏹ ĐANG DỪNG CÀO... Đang ngắt ngay lập tức tác vụ hiện tại.")
+
+        # 2. Xử lý đóng hoặc giữ trình duyệt an toàn:
+        # Tuyệt đối không mở modal QMessageBox.exec() vì sẽ gây khóa Win32 làm treo cứng hệ thống.
+        # Thay vào đó tự động tôn trọng cấu hình [X] 'Đóng trình duyệt khi xong' trên giao diện.
+        should_close = bool(getattr(self, 'close_browser_var', None) and self.close_browser_var.get())
+        self._force_close_browser_on_stop = should_close
+
+    def on_closing(self, keep_browser=False):
+        """Hàm dọn dẹp khi người dùng tắt ứng dụng"""
+        self.is_stopped = True
+        self.is_paused = False
+        self.batch_queue = []
+        self.current_batch_index = -1
+        self.is_running_batch = False
+        self.is_auto_start_mode = False
+        self.is_refilling = False
+        self.is_auto_run = False
+        if hasattr(self, 'pause_event'):
+            self.pause_event.set()
+        if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
+            try:
+                self._auto_resume_timer.cancel()
+            except Exception:
+                pass
+            self._auto_resume_timer = None
+        self._stop_smart_poll = True
+
+        if getattr(self, 'driver', None):
+            if keep_browser:
+                # Chỉ ngắt tham chiếu, giữ trình duyệt chạy để reconnect lần sau
+                self.driver = None
+            else:
+                if hasattr(self, 'safe_quit_driver'):
+                    self.safe_quit_driver()
+                else:
+                    try:
+                        self.driver.quit()
+                    except:
+                        pass
+                    self.driver = None
+                    self.clear_browser_session()
+        
+
+    def toggle_pause(self):
+        if not self.is_paused:
+            self.is_paused = True
+            self.pause_event.clear()
+            self.pause_btn.setText("▶ TIẾP TỤC")
+            self.refresh_btn.setEnabled(True)
+            self.log("⏸️ ĐÃ TẠM DỪNG. (Hệ thống sẽ dừng lại sau khi xử lý xong tác vụ hiện tại)")
+        else:
+            # Hủy timer auto-resume / smart-poll nếu người dùng bấm thủ công
+            if hasattr(self, '_auto_resume_timer') and self._auto_resume_timer is not None:
+                self._auto_resume_timer.cancel()
+                self._auto_resume_timer = None
+            self._stop_smart_poll = True
+            self.is_paused = False
+            self.pause_event.set()
+            self.pause_btn.setText("⏸ TẠM DỪNG")
+            self.refresh_btn.setEnabled(False)
+            self.log("▶ ĐÃ TIẾP TỤC CÀO.")
+
+
+    def load_batch_txt_file(self):
+        """Nạp danh sách link truyện từ file TXT (phân cách bằng dấu phẩy hoặc xuống dòng) để cào hàng loạt."""
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Chọn file TXT chứa danh sách link truyện (cách nhau bởi dấu phẩy hoặc xuống dòng)",
+            "",
+            "Text Files (*.txt);;All Files (*)"
+        )
+        if not file_path or not os.path.exists(file_path):
+            return
+
+        try:
+            with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                raw_content = f.read()
+
+            raw_items = re.split(r'[,;\n\r]+', raw_content)
+            urls = []
+            for item in raw_items:
+                u = item.strip().strip('"').strip("'")
+                if u:
+                    is_v, ident, _ = is_valid_stv_novel_url(u)
+                    if is_v:
+                        can_u = ident.get('menu_url') or normalize_stv_url(u)
+                        if can_u not in urls:
+                            urls.append(can_u)
+
+            if not urls:
+                QMessageBox.warning(
+                    self,
+                    "Không tìm thấy link hợp lệ",
+                    "Không tìm thấy link truyện SangTacViet hợp lệ nào trong file TXT vừa chọn!\n\n"
+                    "Định dạng mẫu trong file TXT:\n"
+                    "https://sangtacviet.pro/truyen/qidian/1/1051445595/,\n"
+                    "https://sangtacviet.pro/truyen/fanqie/1/7081234567/"
+                )
+                return
+
+            self.batch_queue = urls
+            self.current_batch_index = 0
+            self.is_running_batch = True
+
+            self.log(f"\n📂 [NẠP FILE TXT THÀNH CÔNG] Đã nhận diện {len(urls)} link truyện cần cào:")
+            for idx, u in enumerate(urls, 1):
+                self.log(f"   {idx}. {u}")
+
+            reply = QMessageBox.question(
+                self,
+                "Bắt đầu cào hàng loạt",
+                f"Đã nạp thành công {len(urls)} truyện từ file TXT.\n\n"
+                f"Bạn có muốn BẮT ĐẦU CÀO HÀNG LOẠT LẦN LƯỢT TỪNG TRUYỆN NGAY BÂY GIỜ KHÔNG?\n\n"
+                f"(Tool sẽ tự động cào xong truyện 1 rồi tự chuyển sang truyện 2, 3... cho đến khi hoàn thành toàn bộ file).",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes
+            )
+
+            if reply == QMessageBox.StandardButton.Yes:
+                self.start_batch_crawling()
+            else:
+                self.log("ℹ️ Đã nạp danh sách vào hàng đợi. Bạn có thể bấm 'BẮT ĐẦU CÀO' bất cứ lúc nào.")
+        except Exception as e:
+            QMessageBox.critical(self, "Lỗi đọc file", f"Không thể đọc file TXT: {e}")
+
+    def start_batch_crawling(self):
+        """Khởi động cào truyện hiện tại trong hàng đợi cào hàng loạt."""
+        if not getattr(self, 'batch_queue', None) or len(self.batch_queue) == 0:
+            self.log("⚠️ Hàng đợi cào hàng loạt đang trống!")
+            return
+
+        idx = getattr(self, 'current_batch_index', 0)
+        if idx >= len(self.batch_queue):
+            self.log("🏆 Toàn bộ danh sách cào hàng loạt đã hoàn tất!")
+            self.batch_queue = []
+            self.current_batch_index = -1
+            self.is_running_batch = False
+            return
+
+        target_url = self.batch_queue[idx]
+        self.is_running_batch = True
+        if hasattr(self, 'reset_crawler_session_state'):
+            self.reset_crawler_session_state(clear_organizer=True)
+        self.log(f"\n" + "="*85)
+        self.log(f"🚀 [CÀO HÀNG LOẠT: TRUYỆN {idx + 1}/{len(self.batch_queue)}]: {target_url}")
+        self.log("="*85)
+
+        self.url_entry.blockSignals(True)
+        self.url_entry.setText(target_url)
+        self._last_checked_url = target_url
+        self.url_entry.blockSignals(False)
+
+        # Tự động nạp thông tin và kích hoạt cào
+        self.load_st_info(auto_start_after=True)
+
+    def check_and_run_next_in_batch(self):
+        """Kiểm tra và tự động chuyển sang truyện tiếp theo khi hoàn thành truyện hiện tại."""
+        if not getattr(self, 'batch_queue', None) or len(self.batch_queue) == 0:
+            return
+
+        self.current_batch_index += 1
+        if self.current_batch_index < len(self.batch_queue):
+            next_url = self.batch_queue[self.current_batch_index]
+            self.log(f"\n" + "="*85)
+            self.log(f"🎉 [CHUYỂN TRUYỆN TIẾP THEO] Hoàn thành truyện {self.current_batch_index}/{len(self.batch_queue)}!")
+            self.log(f"👉 Đang tự động chuyển sang truyện {self.current_batch_index + 1}/{len(self.batch_queue)}: {next_url}")
+            self.log("="*85)
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(2500, self.start_batch_crawling)
+        else:
+            self.log(f"\n🏆 [HOÀN TẤT CÀO HÀNG LOẠT] Đã cào xong thành công toàn bộ {len(self.batch_queue)} truyện trong file TXT!")
+            total_done = len(self.batch_queue)
+            self.batch_queue = []
+            self.current_batch_index = -1
+            self.is_running_batch = False
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.information(
+                self,
+                "Cào hàng loạt hoàn tất",
+                f"Chúc mừng! Đã cào thành công toàn bộ {total_done} truyện trong danh sách file TXT."
+            )
+
+    def on_url_changed(self, text):
+        text = text.strip()
+        if not text or len(text) < 8:
+            if hasattr(self, 'url_debounce_timer'):
+                self.url_debounce_timer.stop()
+            if hasattr(self, 'lbl_detect_hint'):
+                self.lbl_detect_hint.hide()
+            if hasattr(self, 'url_entry'):
+                self.url_entry.setStyleSheet("")
+            if not text:
+                self._last_checked_url = ""
+                self._last_invalid_url = ""
+            return
+
+        # Khởi động debounce timer 400ms để không gián đoạn người dùng khi đang gõ
+        if hasattr(self, 'url_debounce_timer'):
+            self.url_debounce_timer.start(400)
+        else:
+            self._check_url_and_prompt()
+
+    def set_url_entry_silently(self, url_text):
+        """Cập nhật ô Link STV mà KHÔNG kích hoạt popup hỏi tự động cào."""
+        if hasattr(self, 'url_debounce_timer') and self.url_debounce_timer.isActive():
+            self.url_debounce_timer.stop()
+        clean_u = (url_text or "").strip()
+        if clean_u:
+            is_valid, identity, _ = is_valid_stv_novel_url(clean_u)
+            if is_valid:
+                menu_url = identity.get('menu_url') or normalize_stv_url(clean_u)
+                self._last_checked_url = menu_url
+                if hasattr(self, 'url_entry'):
+                    self.url_entry.blockSignals(True)
+                    self.url_entry.setText(clean_u)
+                    self.url_entry.blockSignals(False)
+                    self.url_entry.setStyleSheet("QLineEdit { border: 1.5px solid #4CAF50; border-radius: 4px; padding: 4px; }")
+                if hasattr(self, 'lbl_detect_hint'):
+                    host = identity.get('host', '').upper()
+                    bookid = identity.get('bookid', '')
+                    cid = identity.get('cid')
+                    cid_txt = f" | Mở Chương ID: {cid}" if cid else ""
+                    self.lbl_detect_hint.setText(f"✅ Đã nhận diện link truyện STV [Nguồn: {host} | ID: {bookid}{cid_txt}]")
+                    self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;")
+                    self.lbl_detect_hint.show()
+                return
+            self._last_checked_url = clean_u
+        if hasattr(self, 'url_entry'):
+            self.url_entry.blockSignals(True)
+            self.url_entry.setText(clean_u)
+            self.url_entry.blockSignals(False)
+
+    def _check_url_and_prompt(self):
+        if hasattr(self, 'url_debounce_timer'):
+            self.url_debounce_timer.stop()
+
+        if getattr(self, 'is_refilling', False) or getattr(self, 'is_crawling', False):
+            return
+
+        text = self.url_entry.text().strip() if hasattr(self, 'url_entry') else ""
+        if not text or len(text) < 8:
+            if hasattr(self, 'lbl_detect_hint'):
+                self.lbl_detect_hint.hide()
+            if hasattr(self, 'url_entry'):
+                self.url_entry.setStyleSheet("")
+            return
+
+        is_valid, identity, msg = is_valid_stv_novel_url(text)
+
+        if not is_valid:
+            # 1. THÔNG BÁO LINK KHÔNG HỢP LỆ
+            if hasattr(self, 'url_entry'):
+                self.url_entry.setStyleSheet("QLineEdit { border: 1.5px solid #FF5252; border-radius: 4px; padding: 4px; }")
+            if hasattr(self, 'lbl_detect_hint'):
+                self.lbl_detect_hint.setText(f"⚠️ {msg}")
+                self.lbl_detect_hint.setStyleSheet("color: #FF5252; font-size: 11px; font-weight: bold; padding: 2px;")
+                self.lbl_detect_hint.show()
+            # Ghi log cảnh báo nếu nội dung link thay đổi
+            if getattr(self, "_last_invalid_url", "") != text:
+                self._last_invalid_url = text
+                self.log(f"⚠️ [Kiểm tra Link]: {msg}")
+            # Tuyệt đối KHÔNG hiện popup khi link chưa đúng
+            return
+
+        # 2. LINK HỢP LỆ SANGTACVIET
+        self._last_invalid_url = ""
+        host = identity.get('host', '').upper()
+        bookid = identity.get('bookid', '')
+        cid = identity.get('cid')
+        menu_url = identity.get('menu_url', text)
+        canon_url = normalize_stv_url(text)
+
+        # Tự động chuẩn hóa hiển thị trên ô nhập nếu thiếu giao thức https://
+        if not text.startswith("http") and canon_url:
+            self.url_entry.blockSignals(True)
+            self.url_entry.setText(canon_url)
+            self.url_entry.blockSignals(False)
+
+        # Viền xanh lá và thông báo nhận diện thành công
+        if hasattr(self, 'url_entry'):
+            self.url_entry.setStyleSheet("QLineEdit { border: 1.5px solid #4CAF50; border-radius: 4px; padding: 4px; }")
+        if hasattr(self, 'lbl_detect_hint'):
+            cid_txt = f" | Mở Chương ID: {cid}" if cid else ""
+            self.lbl_detect_hint.setText(f"✅ Đã nhận diện link truyện STV [Nguồn: {host} | ID: {bookid}{cid_txt}]")
+            self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;")
+            self.lbl_detect_hint.show()
+
+        # 3. KIỂM TRA LINK MỚI ĐỂ HIỆN POPUP BẮT ĐẦU
+        last_url = getattr(self, "_last_checked_url", "")
+        # Nếu link này trùng với link đã hỏi trước đó -> không hiện lại popup làm phiền
+        if last_url and (last_url == menu_url or last_url == canon_url or last_url == text):
+            return
+
+        self._last_checked_url = menu_url
+
+        if hasattr(self, 'reset_crawler_session_state'):
+            self.reset_crawler_session_state(clear_organizer=True)
+
+        # Nếu đang trong tiến trình cào hàng loạt tự động, không hiện popup hỏi mà để hệ thống tự chạy
+        if getattr(self, 'is_running_batch', False) or getattr(self, 'is_auto_start_mode', False):
+            return
+
+        # Hiện popup hỏi 1 câu duy nhất:
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle(f"🚀 Bắt đầu cào truyện SangTacViet [{host}]")
+        msg_box.setIcon(QMessageBox.Icon.Question)
+
+        detail_cid = f"\n• 📍 Chương chỉ định: ID {cid}" if cid else ""
+        msg_box.setText(
+            f"🎉 Đã nhận diện thành công link truyện SangTacViet:\n"
+            f"• 🏷️ Nguồn truyện: {host}\n"
+            f"• 🆔 Mã truyện (BookID): {bookid}{detail_cid}\n"
+            f"• 🔗 Link Menu chuẩn: {menu_url}\n\n"
+            f"Bạn có muốn BẮT ĐẦU CÀO TỰ ĐỘNG TỪ A-Z NGAY KHÔNG?\n\n"
+            f"• 🚀 BẮT ĐẦU CÀO NGAY: Tool tự động nạp thông tin, tự kiểm tra cào mới / cào nối tiếp và cào liên tục đến khi hết truyện mà không hỏi thêm gì nữa.\n"
+            f"• ✏️ SỬA THỦ CÔNG: Chỉ nạp thông tin lên giao diện để bạn chỉnh sửa rồi tự bấm 'Bắt Đầu Cào' thủ công."
+        )
+        btn_auto = msg_box.addButton("🚀 BẮT ĐẦU CÀO NGAY (TỰ ĐỘNG)", QMessageBox.ButtonRole.YesRole)
+        btn_manual = msg_box.addButton("✏️ Sửa thủ công thông tin", QMessageBox.ButtonRole.NoRole)
+        btn_cancel = msg_box.addButton("❌ Hủy", QMessageBox.ButtonRole.RejectRole)
+        msg_box.setDefaultButton(btn_auto)
+
+        msg_box.exec()
+        clicked = msg_box.clickedButton()
+
+        if clicked == btn_auto:
+            self.log(f"🚀 [Chế độ tự động]: Bắt đầu cào tự động từ A-Z cho: {menu_url}")
+            self.load_st_info(auto_start_after=True)
+        elif clicked == btn_manual:
+            self.log("✏️ [Chế độ thủ công]: Nạp thông tin truyện lên giao diện để người dùng chỉnh sửa...")
+            self.load_st_info(auto_start_after=False)
+        else:
+            self.log("ℹ️ Đã đóng hộp thoại. Bạn có thể bấm '🔄 Tải Thông Tin' hoặc '🚀 Bắt Đầu Cào' bất cứ lúc nào.")
+
+    def load_st_info(self, auto_start_after=False):
+        url = self.url_entry.text().strip()
+        is_valid, identity, err_msg = is_valid_stv_novel_url(url)
+        if not is_valid:
+            QMessageBox.warning(
+                self,
+                "Link không hợp lệ",
+                f"Không thể tải thông tin truyện:\n{err_msg}\n\n"
+                f"Vui lòng nhập đúng đường link truyện SangTacViet (Dạng: https://sangtacviet.pro/truyen/<nguồn>/<id>/)!"
+            )
+            return
+
+        target_menu_url = identity.get('menu_url') or normalize_stv_url(url)
+
+        def task():
+            self.safe_emit_run_on_main(lambda: self.btn_load_info.setEnabled(False))
+            self.safe_emit_run_on_main(lambda: self.btn_load_info.setText("Đang tải..."))
+            self.log("⏳ Đang mở trình duyệt để lấy thông tin truyện...")
+            try:
+                # KHÓA DANH TÍNH NGUỒN TRUYỆN ĐƯỢC CHỈ ĐỊNH
+                self.target_source_identity = identity or extract_stv_novel_identity(url)
+                
+                driver = self.get_or_create_driver(is_initial=True)
+                if not driver: return
+                driver.get(target_menu_url)
+                time.sleep(4)
+                
+                # Check login status
+                is_logged_in = driver.execute_script("return document.getElementById('tm-user-avatar') !== null")
+                if not is_logged_in:
+                    user = self.user_entry.text().strip()
+                    pwd = self.pwd_entry.text().strip()
+                    if user and pwd:
+                        self.log(f"🔑 Chưa đăng nhập! Đang tự động đăng nhập với tài khoản {user}...")
+                        driver.execute_script('''
+                            if (typeof openloginmodal === 'function') {
+                                openloginmodal();
+                            } else {
+                                let btn = document.querySelector('a[onclick*="openloginmodal"]');
+                                if (btn) btn.click();
+                            }
+                        ''')
+                        time.sleep(2)
+                        driver.execute_script(f'''
+                            let u = document.querySelector('input[name="user"]');
+                            let p = document.querySelector('input[name="psw"]');
+                            if (u && p) {{
+                                u.value = "{user}";
+                                p.value = "{pwd}";
+                                u.dispatchEvent(new Event('input', {{bubbles:true}}));
+                                p.dispatchEvent(new Event('input', {{bubbles:true}}));
+                                if (typeof loginstv === "function") {{
+                                    loginstv();
+                                }} else {{
+                                    let enterEvent = new KeyboardEvent('keyup', {{keyCode: 13}});
+                                    p.dispatchEvent(enterEvent);
+                                }}
+                            }}
+                        ''')
+                        time.sleep(3)
+                        is_logged_in = driver.execute_script("return document.getElementById('tm-user-avatar') !== null")
+                        
+                        if not is_logged_in:
+                            self.log("⚠️ Đang chờ xử lý Captcha... Vui lòng tự tick Captcha trên trình duyệt nếu có! (Chờ tối đa 30s)")
+                            for _ in range(30):
+                                time.sleep(1)
+                                if driver.execute_script("return document.getElementById('tm-user-avatar') !== null"):
+                                    is_logged_in = True
+                                    break
+                                    
+                        if is_logged_in:
+                            self.log("✅ Đăng nhập thành công!")
+                        else:
+                            self.log("⚠️ Đăng nhập tự động thất bại (hoặc hết hạn chờ Captcha), vui lòng kiểm tra lại tài khoản!")
+                else:
+                    self.log("✅ Trình duyệt đã lưu trạng thái đăng nhập từ trước!")
+                
+                # Scroll to load JS
+                driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+                time.sleep(1)
+                
+                # Đợi danh sách chương nạp xong nếu DOM chưa có link
+                has_dom_links = False
+                try:
+                    has_dom_links = driver.execute_script("return document.querySelectorAll('#chaptercontainerinner a, #chapterlist a, .chapterlist a, a.listchapitem').length > 0;")
+                except Exception:
+                    pass
+                if not has_dom_links:
+                    self.wait_and_ensure_stv_chapterlist(driver, max_wait=10, max_f5=1)
+                
+                # Get total chapters, title, and status
+                canonical_list = None
+                try:
+                    ident = getattr(self, 'target_source_identity', {}) or {}
+                    b_meta = driver.execute_script(r'''
+                        let b = window.bookinfo || {};
+                        let p = window.location.pathname.split('/').filter(x => x);
+                        return {
+                            host: b.host || (p.length > 1 ? p[1] : ''),
+                            subid: b.subid || (p.length > 2 ? p[2] : '1'),
+                            bookid: b.id || (p.length > 3 ? p[3] : (p.length > 2 ? p[2] : ''))
+                        };
+                    ''')
+                    tgt_h = ident.get('host') or b_meta.get('host')
+                    tgt_b = ident.get('bookid') or b_meta.get('bookid')
+                    tgt_s = ident.get('subid') or b_meta.get('subid', '1')
+                    if tgt_h and tgt_b:
+                        canonical_list = self.get_stv_canonical_chapters(driver, tgt_h, tgt_b, tgt_s)
+                        if canonical_list:
+                            canonical_list = self.validate_and_filter_canonical_chapters(canonical_list, tgt_h, tgt_b)
+                except Exception:
+                    pass
+
+                # Lấy số chương thực tế từ thẻ nguồn (ví dụ: 'sfacg 75 chương' -> 75)
+                src_chaps = self.get_stv_source_chapter_count(driver)
+
+                if canonical_list:
+                    # CHỈ giới hạn nếu số chương trong mục lục vượt quá xa số chương nguồn (chênh lệch > 50% và > 20 chương, vd: 1146 vs 75).
+                    # Tuyệt đối KHÔNG cắt nếu chỉ chênh lệch vài chương do STV cập nhật trễ hoặc phiên ngoại (vd: 241 vs 239, 97 vs 96).
+                    if src_chaps > 0 and len(canonical_list) > int(src_chaps * 1.5) and (len(canonical_list) - src_chaps) > 20:
+                        self.log(f"ℹ️ Nguồn [{tgt_h or 'STV'}]: Nhận diện {src_chaps} chương khả dụng từ nguồn (đã lọc bỏ {len(canonical_list) - src_chaps} chương VIP khóa/chưa ra).")
+                        canonical_list = canonical_list[:src_chaps]
+                    total_chaps = len(canonical_list)
+                    self.stv_canonical_chapters = canonical_list
+                    self.apply_auto_sequence_mode(canonical_list, is_initial_scan=True)
+                else:
+                    dom_titles = driver.execute_script(r"""
+                        let links = Array.from(document.querySelectorAll('a.listchapitem, .chapterlist a'));
+                        return links.map(a => (a.innerText || a.textContent || '').trim()).filter(t => t);
+                    """)
+                    if dom_titles and len(dom_titles) > 0:
+                        if src_chaps > 0 and src_chaps < len(dom_titles):
+                            dom_titles = dom_titles[:src_chaps]
+                        self.apply_auto_sequence_mode([{'title': t} for t in dom_titles], is_initial_scan=True)
+
+                    if src_chaps > 0:
+                        total_chaps = src_chaps
+                    else:
+                        total_chaps = driver.execute_script(r"""
+                            let chaps = document.querySelectorAll('a.listchapitem');
+                            if (chaps && chaps.length > 0) return chaps.length;
+                            let links = Array.from(document.querySelectorAll('a')).filter(a => {
+                                let t = (a.innerText || a.textContent || '').trim();
+                                return /^(chương|hồi|thứ|tiết|thiết lập lại|đặt lại|chap|chapter|\d+)/i.test(t);
+                            });
+                            if (links.length > 0) return links.length;
+                            let m = (document.title || '').match(/[-–—]\s*(\d+)\s*chương/i);
+                            if (m) return parseInt(m[1]);
+                            return 0;
+                        """)
+                
+                # Kiểm tra xem Chương 1 có nằm ở đầu danh sách không.
+                # Nếu Chương 1 không nằm đầu danh sách (có chương thông báo, mở đầu, ngoại truyện hoặc Chương 0 đứng trước Chương 1)
+                # -> Đánh dấu truyện bắt đầu từ Chương 0 để tự động điền 'Từ chương số: 0'
+                has_chapter_zero = False
+                org = getattr(self, 'chapter_organizer', None) or NovelChapterOrganizer()
+
+                # 1. Kiểm tra từ danh sách mục lục chuẩn (canonical_list) nếu có (ƯU TIÊN TUYỆT ĐỐI)
+                if canonical_list and len(canonical_list) > 0:
+                    first_item = canonical_list[0]
+                    first_num = first_item.get('chap_num')
+                    if first_num is None:
+                        first_num = org.extract_main_number(first_item.get('title', ''))
+                        first_item['chap_num'] = first_num
+
+                    if first_num == 0:
+                        has_chapter_zero = True
+                    elif first_num != 1:
+                        # Chỉ coi là có chương 0 nếu thực sự có Chương 1 ở phía sau
+                        has_ch1_later = any((x.get('chap_num') == 1 or org.extract_main_number(x.get('title', '')) == 1) for x in canonical_list[1:])
+                        if has_ch1_later:
+                            has_chapter_zero = True
+                            first_item['chap_num'] = 0
+                        else:
+                            has_chapter_zero = False
+                    else:
+                        has_chapter_zero = False
+
+                # 2. Kiểm tra từ dom_titles nếu KHÔNG có canonical_list
+                elif 'dom_titles' in locals() and dom_titles and len(dom_titles) > 0:
+                    first_t = dom_titles[0]
+                    first_num = org.extract_main_number(first_t)
+                    if first_num == 0:
+                        has_chapter_zero = True
+                    elif first_num != 1:
+                        has_ch1_later = any(org.extract_main_number(t) == 1 for t in dom_titles[1:])
+                        if has_ch1_later:
+                            has_chapter_zero = True
+
+                # 3. Quét trực tiếp trên DOM của trình duyệt (chỉ khi không có canonical_list và dom_titles)
+                elif not has_chapter_zero:
+                    has_chapter_zero = driver.execute_script(r"""
+                        let rawLinks = Array.from(document.querySelectorAll('a.listchapitem, .chapterlist a, #chaptercontainerinner a, #chapterlist a'));
+                        let links = rawLinks.filter(a => {
+                            if (!a) return false;
+                            if (a.classList && (a.classList.contains('rd-tag') || a.classList.contains('tag-source') || a.classList.contains('nav-link') || a.classList.contains('btn'))) return false;
+                            let txt = (a.innerText || a.textContent || '').trim();
+                            if (!txt) return false;
+                            if (/^[a-zA-Z0-9_\-]{2,15}\s*\(\s*\d+\s*\)$/i.test(txt)) return false;
+                            let p = a.closest('.flex, .blk-top, .blk-bot');
+                            if (p) {
+                                let pt = p.innerText || '';
+                                if (pt.includes('Nguồn:') || pt.includes('Source:') || pt.includes('Mở rộng') || pt.includes('Cập nhật')) return false;
+                            }
+                            return true;
+                        });
+                        if (links.length > 0) {
+                            let firstText = (links[0].innerText || links[0].textContent || '').trim();
+                            if (/^Chương\s*0\s*[:：\s$]/i.test(firstText) || /^0\s*[,~.:\-\s]/.test(firstText)) {
+                                return true;
+                            }
+                            let isCh1First = /(?:^|\D)(?:Chương|Chapter|Thứ|Thu)\s*0*1(?:\D|$)/i.test(firstText) || /^0*1\s*[,~.:\-\s]/.test(firstText);
+                            if (!isCh1First) {
+                                let hasCh1Later = links.slice(1).some(a => {
+                                    let t = (a.innerText || a.textContent || '').trim();
+                                    return /(?:^|\D)(?:Chương|Chapter|Thứ|Thu)\s*0*1(?:\D|$)/i.test(t) || /^0*1\s*[,~.:\-\s]/.test(t);
+                                });
+                                if (hasCh1Later) {
+                                    return true;
+                                }
+                            }
+                        }
+                        return false;
+                    """)
+                st_title = driver.execute_script("return document.title")
+                # --- ĐỐI CHIẾU TRẠNG THÁI: META vs TAB (F5 tối đa 2 lần nếu lệch hoặc mạng chậm) ---
+                st_status = ""
+                s_meta = ""
+                s_tab = ""
+                max_f5 = 2
+
+                for f5_idx in range(max_f5 + 1):
+                    # Đợi thêm nếu mạng chậm đang tải danh sách chương
+                    for _wait in range(12):
+                        time.sleep(0.3)
+                        cur_status_info = get_stv_meta_and_tab_status(driver)
+                        if cur_status_info.get('tab') or not cur_status_info.get('loading'):
+                            break
+
+                    cur_status_info = get_stv_meta_and_tab_status(driver)
+                    s_meta = cur_status_info.get('meta', '')
+                    s_tab = cur_status_info.get('tab', '')
+
+                    self.log(f"🔍 [Đối chiếu trạng thái]: Thẻ Meta = '{s_meta or 'Chưa rõ'}' | Hiển thị trên Tab = '{s_tab or 'Chưa rõ'}'")
+
+                    # 1. ƯU TIÊN SỐ 1: Lấy trực tiếp từ GIAO DIỆN web (s_tab)
+                    if s_tab:
+                        st_status = s_tab
+                        self.log(f"   ✅ Ưu tiên nhận diện trạng thái từ GIAO DIỆN web: [{st_status}]{f' (Thẻ Meta: {s_meta})' if s_meta and s_meta != s_tab else ''}!")
+                        break
+
+                    # 2. Dự phòng: Nếu giao diện chưa nạp được thì lấy từ thẻ Meta
+                    if s_meta:
+                        st_status = s_meta
+                        self.log(f"   ℹ️ Giao diện chưa hiển thị rõ, lấy trạng thái từ thẻ Meta: [{st_status}]")
+                        break
+
+                    # 3. Nếu cả 2 đều chưa có => F5 lại xem thử tối đa 2 lần (đợi thêm load nếu mạng chậm)
+                    if f5_idx < max_f5:
+                        self.log(f"   🔄 Đang nạp danh mục trạng thái -> F5 kiểm tra lại lần {f5_idx + 1}/{max_f5}...")
+                        driver.refresh()
+                        time.sleep(3.0)
+                        try:
+                            driver.execute_script("window.scrollTo(0, 300);")
+                        except Exception:
+                            pass
+                    else:
+                        self.log(f"   ⚠️ Sau {max_f5} lần F5, chưa nhận diện được trạng thái trên giao diện!")
+
+                # 4. Nếu vẫn chưa xác định được => Đưa ra hộp thoại hỏi người dùng lại (hoặc tự động nếu auto_start_after)
+                if not st_status:
+                    if auto_start_after:
+                        st_status = s_tab or s_meta or "Đang Ra"
+                        self.log(f"🤖 [Tự động hóa]: Tự động gán trạng thái truyện: [{st_status}]")
+                    else:
+                        self.log("❓ Đang hiển thị hộp thoại để bạn chọn trạng thái chuẩn xác...")
+                        chosen_status = ""
+                        ev_status = threading.Event()
+                        def ask_mismatch_status():
+                            from PyQt6.QtWidgets import QMessageBox
+                            nonlocal chosen_status
+                            msg = QMessageBox(self)
+                            msg.setWindowTitle("Xác nhận trạng thái truyện")
+                            txt_meta = s_meta if s_meta else "Chưa nhận diện"
+                            txt_tab = s_tab if s_tab else "Chưa nhận diện"
+                            msg.setText(
+                                f"Phát hiện trạng thái truyện giữa mã nguồn và hiển thị bị lệch:\n\n"
+                                f"• Thẻ Meta (Mã nguồn): {txt_meta}\n"
+                                f"• Hiển thị trên Tab: {txt_tab}\n\n"
+                                f"Vui lòng chọn trạng thái chính xác của truyện:"
+                            )
+                            msg.setIcon(QMessageBox.Icon.Question)
+                            btn_ht = msg.addButton("✅ Hoàn Thành", QMessageBox.ButtonRole.AcceptRole)
+                            btn_dr = msg.addButton("📖 Đang Ra", QMessageBox.ButtonRole.AcceptRole)
+                            btn_tn = msg.addButton("⏸️ Tạm Ngưng", QMessageBox.ButtonRole.AcceptRole)
+
+                            # Đặt nút mặc định theo bên có giá trị rõ ràng
+                            if s_tab == "Hoàn Thành" or s_meta == "Hoàn Thành":
+                                msg.setDefaultButton(btn_ht)
+                            elif s_tab == "Đang Ra" or s_meta == "Đang Ra":
+                                msg.setDefaultButton(btn_dr)
+
+                            msg.exec()
+                            clicked = msg.clickedButton()
+                            if clicked == btn_ht:
+                                chosen_status = "Hoàn Thành"
+                            elif clicked == btn_dr:
+                                chosen_status = "Đang Ra"
+                            elif clicked == btn_tn:
+                                chosen_status = "Tạm Ngưng"
+                            else:
+                                chosen_status = s_tab or s_meta or "Đang Ra"
+                            ev_status.set()
+
+                        self.safe_emit_run_on_main(ask_mismatch_status)
+                        ev_status.wait()
+                        st_status = chosen_status
+                        self.log(f"👉 Trạng thái được chọn: [{st_status}]")
+                
+                clean_title = re.sub(r'\s*[-–—]\s*\d+\s*chương.*$', '', st_title, flags=re.IGNORECASE).strip()
+                clean_title = clean_title.split(" - ")[0].strip()
+                if not clean_title: clean_title = st_title
+                
+                # Check local scraped chapters
+                import glob
+                out_dir = getattr(self, "save_dir", MockVar("")).get().strip()
+                
+                ui_novel_name = self.novel_name_var.get().strip()
+                
+                # Luôn dùng tên mới lấy từ web nếu khác tên đang hiển thị trên giao diện (tránh lỗi tên cũ là chuỗi con của tên mới, vd: '( Lấp hố ) ...')
+                if ui_novel_name and ui_novel_name.lower().strip() != clean_title.lower().strip():
+                    self.log(f"[*] Chuyển sang truyện mới: {clean_title}")
+                    novel_name = clean_title
+                else:
+                    novel_name = clean_title if clean_title else ui_novel_name
+                    
+                import unicodedata
+                safe_name = re.sub(r'[\\/*?:"<>|]', "", novel_name).strip().rstrip('.')
+                safe_name_norm = unicodedata.normalize('NFC', safe_name).lower()
+                
+                # Tìm thư mục thực sự trên đĩa (có chứa prefix trạng thái)
+                # Luôn tính lại out_dir theo tên mới để không bị kẹt save_dir của truyện trước
+                root_d = self.root_dir.get().strip()
+                found_dir = ""
+                try:
+                    for d in os.listdir(root_d):
+                        d_path = os.path.join(root_d, d)
+                        if os.path.isdir(d_path):
+                            match = re.match(r'^(?:Hoàn Thành|Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', d)
+                            existing_name = match.group(1).strip() if match else d.strip()
+                            existing_name_norm = unicodedata.normalize('NFC', existing_name).lower()
+                            if safe_name_norm == existing_name_norm:
+                                found_dir = d_path
+                                break
+                except Exception: pass
+                
+                out_dir = found_dir if found_dir else os.path.normpath(os.path.join(root_d, f"{st_status} - {safe_name}").strip())
+                out_dir = os.path.normpath(str(out_dir).strip())
+                
+                if found_dir:
+                    # Trùng tên -> logic như nút Chọn truyện cũ cào tiếp
+                    folder_name = os.path.basename(found_dir)
+                    match = re.match(r'^(Hoàn Thành|Đang Ra|Tạm Ngưng|Chưa Rõ) - (.*)$', folder_name)
+                    
+                    # Kiểm tra xem thư mục cũ có file chương thực tế không
+                    has_scraped_files = False
+                    try:
+                        for f in os.listdir(found_dir):
+                            if f.endswith('.txt'):
+                                has_scraped_files = True
+                                break
+                    except Exception:
+                        pass
+                    
+                    if not has_scraped_files:
+                        # Thư mục rỗng (không có file txt nào) -> Xóa để tạo đúng theo trạng thái mới
+                        try:
+                            for f_item in os.listdir(found_dir):
+                                os.remove(os.path.join(found_dir, f_item))
+                            os.rmdir(found_dir)
+                        except Exception:
+                            pass
+                        found_dir = ""
+                        out_dir = os.path.normpath(os.path.join(root_d, f"{st_status} - {safe_name}").strip())
+                        self.save_dir.set(out_dir)
+                    else:
+                        # Thư mục cũ có file: nếu truyện đã chuyển trạng thái sang Hoàn Thành thì cập nhật tên thư mục
+                        if st_status == "Hoàn Thành" and match and match.group(1) == "Đang Ra":
+                            new_folder_name = f"Hoàn Thành - {match.group(2)}"
+                            new_dir_path = os.path.normpath(os.path.join(root_d, new_folder_name).strip())
+                            try:
+                                os.rename(found_dir, new_dir_path)
+                                found_dir = new_dir_path
+                                out_dir = new_dir_path
+                                self.log(f"🎉 Truyện đã hoàn thành online! Tự động cập nhật tên thư mục: '{folder_name}' -> '{new_folder_name}'")
+                            except Exception:
+                                pass
+                        elif not match and st_status:
+                            # Thư mục cũ chưa có tiền tố trạng thái -> Chuẩn hóa tên thư mục cũ thêm trạng thái
+                            new_folder_name = f"{st_status} - {folder_name}"
+                            new_dir_path = os.path.normpath(os.path.join(root_d, new_folder_name).strip())
+                            try:
+                                os.rename(found_dir, new_dir_path)
+                                found_dir = new_dir_path
+                                out_dir = new_dir_path
+                                self.log(f"📁 Chuẩn hóa tên thư mục cũ thêm trạng thái: '{folder_name}' -> '{new_folder_name}'")
+                            except Exception:
+                                pass
+                        elif match:
+                            st_status = match.group(1)
+                        self.save_dir.set(found_dir)
+                else:
+                    self.save_dir.set(out_dir)
+                    
+                out_format_val = self.format_var.get()
+                max_scraped, latest_chap_title, latest_chap_content, meta = self.get_novel_history(out_dir, out_format_val)
+                            
+                self.log(f"✅ Truyện: {clean_title}")
+                if max_scraped > 0:
+                    part_info = f" (Phần {meta.get('latest_part')})" if meta.get('has_parts') and meta.get('latest_part') else ""
+                    self.log(f"✅ Đã quét thấy {total_chaps} chương online. Máy phát hiện lịch sử cũ đã cào được {max_scraped} chương{part_info}: {latest_chap_title}!")
+                    if latest_chap_content:
+                        self.update_live_preview(f"[Đã cào] {latest_chap_title}", latest_chap_content.strip())
+                else:
+                    self.log(f"✅ Đã quét thấy {total_chaps} chương online. Truyện mới, chưa có lịch sử cào.")
+                
+                # Nếu phát hiện thư mục cũ chưa có file dữ liệu cấu trúc (lich_su_cao.json), hỏi xác nhận người dùng (hoặc tự động nếu auto_start_after)
+                user_confirmed_choice = [None]
+                if found_dir and max_scraped > 0 and meta.get("is_old_unstructured"):
+                    if auto_start_after:
+                        user_confirmed_choice[0] = "yes"
+                        self.log(f"🤖 [Tự động hóa]: Tự động tiếp tục cào nối tiếp từ Chương {max_scraped + 1}...")
+                    else:
+                        self.log("⚠️ Phát hiện thư mục truyện cũ chưa có file dữ liệu cấu trúc (lich_su_cao.json). Đang hỏi xác nhận...")
+                        ev_confirm = threading.Event()
+                        def ask_confirm_old():
+                            try:
+                                ok = self.prompt_confirm_old_novel_chapter(max_scraped, latest_chap_title, meta, directory=out_dir)
+                                user_confirmed_choice[0] = "yes" if ok else "no"
+                            finally:
+                                ev_confirm.set()
+                        self.safe_emit_run_on_main(ask_confirm_old)
+                        ev_confirm.wait()
+                
+                # Nếu không nhận diện được trạng thái, hỏi người dùng (hoặc tự gán nếu auto_start_after)
+                if not st_status:
+                    if auto_start_after:
+                        st_status = "Đang Ra"
+                        self.log(f"🤖 [Tự động hóa]: Tự động gán trạng thái mặc định: [{st_status}]")
+                    else:
+                        self.log("⚠️ Không tự nhận diện được trạng thái truyện. Đang hỏi bạn...")
+                        chosen_status = ""
+                        ev_status = threading.Event()
+                        def ask_status():
+                            from PyQt6.QtWidgets import QMessageBox
+                            nonlocal chosen_status
+                            msg = QMessageBox(self)
+                            msg.setWindowTitle("Chọn trạng thái truyện")
+                            msg.setText(f"Không tự nhận diện được trạng thái của truyện:\n\"{clean_title}\"\n\nVui lòng chọn trạng thái:")
+                            msg.setIcon(QMessageBox.Icon.Question)
+                            btn_ht = msg.addButton("✅ Hoàn Thành", QMessageBox.ButtonRole.AcceptRole)
+                            btn_dr = msg.addButton("📖 Đang Ra", QMessageBox.ButtonRole.AcceptRole)
+                            btn_tn = msg.addButton("⏸️ Tạm Ngưng", QMessageBox.ButtonRole.AcceptRole)
+                            msg.exec()
+                            clicked = msg.clickedButton()
+                            if clicked == btn_ht:
+                                chosen_status = "Hoàn Thành"
+                            elif clicked == btn_dr:
+                                chosen_status = "Đang Ra"
+                            elif clicked == btn_tn:
+                                chosen_status = "Tạm Ngưng"
+                            else:
+                                chosen_status = "Đang Ra"
+                            ev_status.set()
+                        self.safe_emit_run_on_main(ask_status)
+                        ev_status.wait()
+                        st_status = chosen_status
+                        self.log(f"📌 Đã chọn trạng thái: {st_status}")
+                
+                # Auto update UI
+                self.safe_emit_run_on_main(lambda: self.lbl_info.setText(f"Đã Cào: {max_scraped} | Online: {total_chaps}"))
+                self.safe_emit_run_on_main(lambda: self.novel_name_entry.setText(clean_title))
+                self.safe_emit_run_on_main(lambda: self.combo_status.setCurrentText(st_status))
+                
+                if user_confirmed_choice[0] == "no":
+                    # Người dùng bấm "Không đúng" -> prompt_confirm_old_novel_chapter đã highlight & focus start_chap_entry để người dùng tự nhập
+                    pass
+                elif user_confirmed_choice[0] == "yes":
+                    # prompt_confirm_old_novel_chapter đã tự điền start_chap_entry và cập nhật nhãn xanh
+                    pass
+                else:
+                    has_crawled_ch0 = meta.get('has_ch0_crawled', False)
+                    if max_scraped == 0 and has_crawled_ch0:
+                        auto_start = 1
+                        self.log(f"📌 Đã cào Chương 0 ({latest_chap_title}) -> Tự động điền 'Từ chương số: 1' để cào nối tiếp.")
+                    elif max_scraped == 0 and has_chapter_zero:
+                        auto_start = 0
+                        self.log("📌 Phát hiện Chương 1 không nằm đầu danh sách (có chương thông báo/mở đầu) -> Tự động điền 'Từ chương số: 0'!")
+                    else:
+                        auto_start = max_scraped + 1
+                    self.safe_emit_run_on_main(lambda: self.start_chap_entry.setText(str(auto_start)))
+                    self.safe_emit_run_on_main(lambda: self.start_chap_entry.setStyleSheet(""))
+                    if max_scraped > 0 or has_crawled_ch0:
+                        done_desc = f"Chương {max_scraped}" if max_scraped > 0 else "Chương 0"
+                        self.safe_emit_run_on_main(lambda: (
+                            self.lbl_detect_hint.setText(f"📌 Nhận diện từ lịch sử: Đã cào đến {done_desc}. Cào tiếp từ Chương {auto_start}."),
+                            self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;"),
+                            self.lbl_detect_hint.show()
+                        ))
+                    elif has_chapter_zero:
+                        self.safe_emit_run_on_main(lambda: (
+                            self.lbl_detect_hint.setText("📌 Phát hiện Chương 1 không nằm đầu danh sách -> Tự động bắt đầu từ Chương 0."),
+                            self.lbl_detect_hint.setStyleSheet("color: #4CAF50; font-size: 11px; font-weight: bold; padding: 2px;"),
+                            self.lbl_detect_hint.show()
+                        ))
+                    else:
+                        self.safe_emit_run_on_main(lambda: self.lbl_detect_hint.hide())
+
+                # Lưu thông tin truyện chi tiết (Metadata) vào thư mục truyện nếu thư mục đã tồn tại hoặc tự động cào
+                try:
+                    from datetime import datetime
+                    if auto_start_after or (found_dir and os.path.exists(found_dir)):
+                        os.makedirs(out_dir, exist_ok=True)
+                        meta_path = os.path.join(out_dir, "thong_tin_truyen.json")
+                        story_meta = {
+                            "ten_truyen": clean_title,
+                            "trang_thai": st_status,
+                            "tong_so_chuong": total_chaps,
+                            "nguon": tgt_h,
+                            "bookid": tgt_b,
+                            "link_nguon": url,
+                            "ngay_quet": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        }
+                        with open(meta_path, 'w', encoding='utf-8') as f_meta:
+                            json.dump(story_meta, f_meta, ensure_ascii=False, indent=2)
+                        self.log("💾 Đã lưu siêu dữ liệu truyện vào thong_tin_truyen.json")
+                except Exception:
+                    pass
+
+                # TỰ ĐỘNG BẮT ĐẦU CÀO NẾU ĐƯỢC KÍCH HOẠT CHẾ ĐỘ TỰ ĐỘNG
+                if auto_start_after:
+                    self.is_auto_start_mode = True
+                    self.log("🚀 [TỰ ĐỘNG HÓA]: Toàn bộ thông tin đã sẵn sàng -> Tự động kích hoạt BẮT ĐẦU CÀO...")
+                    self.safe_emit_run_on_main(lambda: QTimer.singleShot(700, self.start_scraping_thread))
+                
+            except Exception as e:
+                self.log(f"❌ Lỗi tải thông tin: {e}")
+            finally:
+                self.safe_emit_run_on_main(lambda: self.btn_load_info.setEnabled(True))
+                self.safe_emit_run_on_main(lambda: self.btn_load_info.setText("🔄 Tải Thông Tin && Đăng Nhập"))
+                
+        threading.Thread(target=task, daemon=True).start()
+
+    def on_theme_changed(self, theme_name: str):
+        """Cập nhật giao diện đồng bộ khi chuyển đổi Sáng/Tối"""
+        self.setStyleSheet(get_tool_common_qss(theme_name))
+        self._update_theme_components(theme_name)
+
+
+# Aliases để tương thích hoàn toàn với AudioYT Launcher và các script gọi
+CaoTruyenSTVApp = TruyenScraperApp
 SangTacVietApp = TruyenScraperApp
 
-if __name__ == "__main__":
-    import sys
+
+# =====================================================================
+# MODULE: main.py
+# =====================================================================
+
+# -*- coding: utf-8 -*-
+"""
+Điểm khởi động chính cho công cụ Cào Truyện SangTacViet (STV).
+Hỗ trợ cả khởi động qua Launcher (nhúng / in-process), command line args và chạy độc lập.
+"""
+
+import sys
+import os
+import re
+import argparse
+from PyQt6.QtWidgets import QApplication
+from PyQt6.QtCore import QTimer
+
+
+
+def main(argv=None):
     if sys.stdout and hasattr(sys.stdout, 'reconfigure'):
         try:
             sys.stdout.reconfigure(encoding='utf-8', errors='replace')
             sys.stderr.reconfigure(encoding='utf-8', errors='replace')
         except Exception:
             pass
-    import argparse
+
     parser = argparse.ArgumentParser(description="Tool cào truyện SangTacViet (STV)")
     parser.add_argument("--url", type=str, help="Link truyện hoặc link chương STV")
     parser.add_argument("--start", type=int, default=None, help="Chương bắt đầu")
@@ -12042,9 +13803,18 @@ if __name__ == "__main__":
     parser.add_argument("--name", type=str, default="", help="Tên truyện")
     parser.add_argument("--status", type=str, default="Tạm Ngưng", help="Trạng thái truyện")
     parser.add_argument("--auto-run", action="store_true", help="Tự động bắt đầu cào khi mở app")
-    args, unknown = parser.parse_known_args()
+    
+    if argv is not None:
+        args, unknown = parser.parse_known_args(argv)
+    else:
+        args, unknown = parser.parse_known_args()
 
-    app = QApplication(sys.argv)
+    app = QApplication.instance()
+    is_new_app = False
+    if not app:
+        app = QApplication(sys.argv)
+        is_new_app = True
+
     window = TruyenScraperApp()
     window.is_auto_run = args.auto_run
 
@@ -12084,7 +13854,12 @@ if __name__ == "__main__":
     window.show()
 
     if args.auto_run:
-        from PyQt6.QtCore import QTimer
         QTimer.singleShot(1000, window.start_scraping_thread)
 
-    sys.exit(app.exec())
+    if is_new_app:
+        sys.exit(app.exec())
+    return window
+
+
+if __name__ == "__main__":
+    main()
