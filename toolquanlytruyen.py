@@ -1702,8 +1702,11 @@ def build_video_description(story: dict, template: str = None) -> str:
     """
     Tạo nội dung mô tả video YouTube theo mẫu chuẩn kênh Shu.
     Hỗ trợ hiển thị tên truyện dịch và tên Hán Việt nếu khác nhau.
+    Đọc template từ config nếu có (ai_prompts.video_desc_template).
     """
-    tpl = template or DEFAULT_VIDEO_DESC_TEMPLATE
+    tpl = template or _get_configured_prompt_template(
+        "video_desc_template", DEFAULT_VIDEO_DESC_TEMPLATE
+    )
     title_hv = (story.get('title') or '').strip()
     trans_title = (story.get('translated_title') or '').strip()
     author = (story.get('author') or '').strip()
@@ -1735,8 +1738,11 @@ def build_playlist_description(story: dict, template: str = None) -> str:
     """
     Tạo nội dung mô tả Danh sách phát YouTube và Phân tích đọc truyện với REA (E:\\Code\\rea-main).
     Hỗ trợ hiển thị riêng biệt Tên Gốc, Tên Hán Việt và Tên Dịch.
+    Đọc template từ config nếu có (ai_prompts.playlist_desc_template).
     """
-    tpl = template or DEFAULT_PLAYLIST_DESC_TEMPLATE
+    tpl = template or _get_configured_prompt_template(
+        "playlist_desc_template", DEFAULT_PLAYLIST_DESC_TEMPLATE
+    )
     return _render_story_template(tpl, _extract_story_meta(story))
 
 
@@ -3417,6 +3423,8 @@ except ImportError:
     from xuly_du_lieu.mota_generator import (
         DEFAULT_PROMPT_TRANSLATE_TITLE_TEMPLATE,
         DEFAULT_PROMPT_COVER_IMAGE_TEMPLATE,
+        DEFAULT_VIDEO_DESC_TEMPLATE,
+        DEFAULT_PLAYLIST_DESC_TEMPLATE,
     )
 
 class SettingsDialog(QDialog):
@@ -3555,35 +3563,85 @@ class SettingsDialog(QDialog):
 
         lbl_vars = QLabel(
             "Biến tự động điền: {description}, {cn_title}, {title}, {translated_info}, "
-            "{author}, {category}, {cover_title}"
+            "{author}, {category}, {cover_title} | Video: {playlist_info}, {origin_link}"
         )
         lbl_vars.setStyleSheet("color: #38bdf8; font-size: 11px;")
         lbl_vars.setWordWrap(True)
         prompt_layout.addWidget(lbl_vars)
 
+        # --- Tab con bên trong Tab Prompt AI ---
+        inner_tabs = QTabWidget()
+        prompt_layout.addWidget(inner_tabs, stretch=1)
+
         ai_cfg = cfg.get("ai_prompts") or {}
+
+        # ---- Sub-tab: Prompt AI ----
+        sub_prompt = QWidget()
+        sp_layout = QVBoxLayout(sub_prompt)
+        sp_layout.setContentsMargins(6, 8, 6, 6)
+        sp_layout.setSpacing(6)
 
         lbl_pt1 = QLabel("🤖 Mẫu Prompt AI Dịch Tên Truyện:")
         lbl_pt1.setStyleSheet("font-weight: bold;")
-        prompt_layout.addWidget(lbl_pt1)
+        sp_layout.addWidget(lbl_pt1)
 
         self.txt_prompt_title = QTextEdit()
         self.txt_prompt_title.setPlainText(
             ai_cfg.get("translate_title_template") or DEFAULT_PROMPT_TRANSLATE_TITLE_TEMPLATE
         )
         self.txt_prompt_title.setMinimumHeight(130)
-        prompt_layout.addWidget(self.txt_prompt_title, stretch=1)
+        sp_layout.addWidget(self.txt_prompt_title, stretch=1)
 
         lbl_pt2 = QLabel("🎨 Mẫu Prompt AI Tạo Ảnh Bìa (16:9):")
         lbl_pt2.setStyleSheet("font-weight: bold;")
-        prompt_layout.addWidget(lbl_pt2)
+        sp_layout.addWidget(lbl_pt2)
 
         self.txt_prompt_cover = QTextEdit()
         self.txt_prompt_cover.setPlainText(
             ai_cfg.get("cover_image_template") or DEFAULT_PROMPT_COVER_IMAGE_TEMPLATE
         )
-        self.txt_prompt_cover.setMinimumHeight(180)
-        prompt_layout.addWidget(self.txt_prompt_cover, stretch=2)
+        self.txt_prompt_cover.setMinimumHeight(160)
+        sp_layout.addWidget(self.txt_prompt_cover, stretch=2)
+
+        inner_tabs.addTab(sub_prompt, "🤖 Prompt AI")
+
+        # ---- Sub-tab: Mô tả Video & Playlist ----
+        sub_desc = QWidget()
+        sd_layout = QVBoxLayout(sub_desc)
+        sd_layout.setContentsMargins(6, 8, 6, 6)
+        sd_layout.setSpacing(6)
+
+        lbl_vd = QLabel("📹 Mẫu Mô Tả Video YouTube:")
+        lbl_vd.setStyleSheet("font-weight: bold;")
+        sd_layout.addWidget(lbl_vd)
+
+        lbl_vd_hint = QLabel("Biến: {title}, {author}, {category}, {playlist_info}, {origin_link}")
+        lbl_vd_hint.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        sd_layout.addWidget(lbl_vd_hint)
+
+        self.txt_video_desc = QTextEdit()
+        self.txt_video_desc.setPlainText(
+            ai_cfg.get("video_desc_template") or DEFAULT_VIDEO_DESC_TEMPLATE
+        )
+        self.txt_video_desc.setMinimumHeight(150)
+        sd_layout.addWidget(self.txt_video_desc, stretch=1)
+
+        lbl_pld = QLabel("📋 Mẫu Mô Tả Danh Sách Phát (Playlist):")
+        lbl_pld.setStyleSheet("font-weight: bold;")
+        sd_layout.addWidget(lbl_pld)
+
+        lbl_pld_hint = QLabel("Biến: {description}, {cn_title}, {title}, {translated_info}, {author}, {category}")
+        lbl_pld_hint.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        sd_layout.addWidget(lbl_pld_hint)
+
+        self.txt_playlist_desc = QTextEdit()
+        self.txt_playlist_desc.setPlainText(
+            ai_cfg.get("playlist_desc_template") or DEFAULT_PLAYLIST_DESC_TEMPLATE
+        )
+        self.txt_playlist_desc.setMinimumHeight(120)
+        sd_layout.addWidget(self.txt_playlist_desc, stretch=1)
+
+        inner_tabs.addTab(sub_desc, "📺 Mô Tả Video & Playlist")
 
         row_reset = QHBoxLayout()
         btn_reset_tpl = QPushButton("🔄 Khôi Phục Mẫu Mặc Định")
@@ -3712,6 +3770,8 @@ class SettingsDialog(QDialog):
     def reset_prompt_templates(self):
         self.txt_prompt_title.setPlainText(DEFAULT_PROMPT_TRANSLATE_TITLE_TEMPLATE)
         self.txt_prompt_cover.setPlainText(DEFAULT_PROMPT_COVER_IMAGE_TEMPLATE)
+        self.txt_video_desc.setPlainText(DEFAULT_VIDEO_DESC_TEMPLATE)
+        self.txt_playlist_desc.setPlainText(DEFAULT_PLAYLIST_DESC_TEMPLATE)
 
     def save_settings(self):
         if self.txt_new_ch_url.text().strip():
@@ -3753,6 +3813,8 @@ class SettingsDialog(QDialog):
         APP_CONFIG["ai_prompts"] = {
             "translate_title_template": self.txt_prompt_title.toPlainText().strip(),
             "cover_image_template": self.txt_prompt_cover.toPlainText().strip(),
+            "video_desc_template": self.txt_video_desc.toPlainText().strip(),
+            "playlist_desc_template": self.txt_playlist_desc.toPlainText().strip(),
         }
         save_config(APP_CONFIG)
         self.accept()
